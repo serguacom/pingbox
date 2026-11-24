@@ -23,8 +23,9 @@ type loop struct {
 	startTick func()
 	send      func(host int, n int64) error
 
-	minute  int64
-	samples int64
+	minute      int64
+	firstMinute int64
+	samples     int64
 }
 
 // run returns nil on a quit key or a signal, and the error on a socket or terminal read error.
@@ -61,6 +62,9 @@ func (l *loop) run(interval time.Duration, replies <-chan probe.Reply, readErr <
 func (l *loop) tick(replies <-chan probe.Reply) {
 	now := l.now()
 	l.minute = max(l.minute, now.Unix()/60)
+	if l.samples == 0 {
+		l.firstMinute = l.minute
+	}
 	l.settle(now, replies)
 	l.frame()
 
@@ -102,12 +106,13 @@ func (l *loop) reply(r probe.Reply) {
 
 func (l *loop) frame() {
 	l.show(render.Input{
-		Hosts:   l.hosts,
-		Minute:  l.minute,
-		Samples: l.samples,
-		Min:     l.min,
-		Max:     l.timeout,
-		Zone:    l.zone,
+		Hosts:       l.hosts,
+		Minute:      l.minute,
+		FirstMinute: l.firstMinute,
+		Samples:     l.samples,
+		Min:         l.min,
+		Max:         l.timeout,
+		Zone:        l.zone,
 	})
 }
 

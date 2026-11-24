@@ -143,6 +143,9 @@ func TestTickAfterSleepLongerThanTimeout(t *testing.T) {
 		if box, ok := h.Series.Box(sleepMinute); !ok || box.Lost != 3 {
 			t.Errorf("host %d box of the sleep minute = %+v, %v, want 3 lost", host, box, ok)
 		}
+		if box, ok := h.Series.HourBox(sleepMinute / 60); !ok || box.Lost != 3 {
+			t.Errorf("host %d box of the sleep hour = %+v, %v, want 3 lost", host, box, ok)
+		}
 		for m := sleepMinute + 1; m <= l.minute; m++ {
 			if box, ok := h.Series.Box(m); ok {
 				t.Errorf("host %d minute %d has box %+v, want none", host, m-sleepMinute, box)
@@ -374,6 +377,31 @@ func TestTickSendErrorGivesSendFailure(t *testing.T) {
 	}
 	if l.samples != 1 {
 		t.Errorf("samples = %d, want 1", l.samples)
+	}
+}
+
+func TestTickKeepsFirstMinute(t *testing.T) {
+	clock := &testClock{t: t0.Add(30 * time.Second)}
+	rec := &recorder{}
+	l := newTestLoop(clock, rec, 1)
+	l.tick(noReplies())
+	clock.t = t0.Add(3 * time.Hour)
+	l.tick(noReplies())
+	if _, err := l.handleEvent(tcell.NewEventResize(80, 24)); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(rec.frames) != 3 {
+		t.Fatalf("frames = %d, want 3", len(rec.frames))
+	}
+	first := t0.Unix() / 60
+	for i, in := range rec.frames {
+		if in.FirstMinute != first {
+			t.Errorf("frame %d first minute = %d, want %d", i, in.FirstMinute, first)
+		}
+	}
+	if got := rec.frames[1].Minute; got != first+180 {
+		t.Errorf("frame 1 minute = %d, want %d", got, first+180)
 	}
 }
 

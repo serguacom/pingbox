@@ -27,6 +27,7 @@ type Input struct {
 	Hosts         []Host // one or more
 	Width, Height int
 	Minute        int64 // the current minute number
+	FirstMinute   int64 // the minute of the first tick; not more than Minute
 	Samples       int64 // the sample count S
 	Min, Max      time.Duration
 	Zone          *time.Location // for the time labels
@@ -35,8 +36,9 @@ type Input struct {
 const (
 	labelW    = 5 // columns 0–4
 	axisX     = labelW
-	leftX     = axisX + 1
-	minLeftW  = 10
+	hourX     = axisX + 1
+	fixedW    = hourX + 2 // the scale label, the axis and the two separators
+	minThird  = 6
 	minGraphH = 2
 	emptyCell = ' '
 	dotRows   = 4 // in one Braille cell
@@ -60,28 +62,64 @@ func Frame(in Input) [][]Cell {
 	p := painter{in: in, cells: cells}
 	bandH := (in.Height - 1) / len(in.Hosts)
 	p.graphH = bandH - 2
-	p.leftW = (in.Width - leftX - 1) / 2
-	if p.graphH < minGraphH || p.leftW < minLeftW {
-		p.text(0, 0, fmt.Sprintf("need 27x%d", 4*len(in.Hosts)+1), false)
+	third := (in.Width - fixedW) / 3
+	if p.graphH < minGraphH || third < minThird {
+		p.text(0, 0, fmt.Sprintf("need %dx%d", fixedW+3*minThird, 4*len(in.Hosts)+1), false)
 		return cells
 	}
 	p.levels = dotRows * p.graphH
-	p.sepX = leftX + p.leftW
-	p.rightX = p.sepX + 1
-	p.rightW = in.Width - p.rightX
+	p.rawW = third
+	p.rawX = in.Width - p.rawW
+
+	hour := series.HourOf(in.Minute)
+	hourCount := hour - series.HourOf(in.FirstMinute) + 1
+	p.hours = boxPane{
+		x:       hourX,
+		w:       int(min(2*hourCount, int64(2*(third/2)))),
+		current: hour,
+		seconds: int64(time.Hour / time.Second),
+		lookup:  (*series.Series).HourBox,
+		labeled: func(start time.Time) bool { return start.Hour()%4 == 0 },
+	}
+	minuteX := p.hours.x + p.hours.w + 1
+	p.minutes = boxPane{
+		x:       minuteX,
+		w:       p.rawX - 1 - minuteX,
+		current: in.Minute,
+		seconds: 60,
+		lookup:  (*series.Series).Box,
+		labeled: func(start time.Time) bool { return start.Minute()%10 == 0 },
+	}
+
 	for i, h := range in.Hosts {
 		p.band(i*bandH, h)
 	}
-	p.timeLabels(len(in.Hosts) * bandH)
+	labelRow := len(in.Hosts) * bandH
+	p.timeLabels(labelRow, p.hours)
+	p.timeLabels(labelRow, p.minutes)
 	return cells
 }
+
+// boxPane is the hour pane or the minute pane. Slot k shows bucket current−k.
+type boxPane struct {
+	x, w    int
+	current int64
+	seconds int64 // the length of one bucket
+	lookup  func(*series.Series, int64) (series.Box, bool)
+	labeled func(start time.Time) bool
+}
+
+func (b boxPane) slots() int { return (b.w + 1) / 2 }
+
+// col gives the screen column of the box of slot k.
+func (b boxPane) col(k int) int { return b.x + b.w - 1 - 2*k }
 
 type painter struct {
 	in             Input
 	cells          [][]Cell
 	graphH, levels int
-	leftW, rightW  int
-	sepX, rightX   int
+	hours, minutes boxPane
+	rawX, rawW     int
 }
 
 func (p *painter) text(row, col int, s string, red bool) {
@@ -101,12 +139,14 @@ func (p *painter) band(top int, h Host) {
 	p.text(top, 0, header(h), false)
 	lossRow := top + p.graphH + 1
 	for row := top + 1; row <= lossRow; row++ {
-		p.cells[row][p.sepX].Rune = '│'
+		p.cells[row][p.minutes.x-1].Rune = '│'
+		p.cells[row][p.rawX-1].Rune = '│'
 	}
 	p.text(lossRow, 0, fmt.Sprintf("%*s", labelW, "loss"), false)
 	p.scaleLabels(top)
-	p.leftPane(top, h.Series)
-	p.rightPane(top, h.Series)
+	p.boxes(top, h.Series, p.hours)
+	p.boxes(top, h.Series, p.minutes)
+	p.rawPane(top, h.Series)
 }
 
 func (p *painter) level(v time.Duration) int { return level(v, p.in.Min, p.in.Max, p.levels) }
@@ -142,17 +182,17 @@ func scaleLabel(v time.Duration) string {
 	return fmt.Sprintf("%ds", v/time.Second)
 }
 
-func (p *painter) rightPane(top int, s *series.Series) {
+func (p *painter) rawPane(top int, s *series.Series) {
 	if p.in.Samples == 0 {
 		return
 	}
 	newest := (p.in.Samples - 1) / 2
-	for c := range p.rightW {
-		pair := newest - int64(p.rightW-1-c)
+	for c := range p.rawW {
+		pair := newest - int64(p.rawW-1-c)
 		if pair < 0 {
 			continue
 		}
-		col := p.rightX + c
+		col := p.rawX + c
 		evenLost := p.sample(top, col, s, 2*pair, &leftDots)
 		oddLost := p.sample(top, col, s, 2*pair+1, &rightDots)
 		var mark rune
@@ -184,13 +224,13 @@ func (p *painter) sample(top, col int, s *series.Series, n int64, dots *[dotRows
 	return smp.State == series.Lost
 }
 
-func (p *painter) leftPane(top int, s *series.Series) {
-	for slot := 0; p.leftW-1-2*slot >= 0; slot++ {
-		b, ok := s.Box(p.in.Minute - int64(slot))
+func (p *painter) boxes(top int, s *series.Series, pane boxPane) {
+	for k := range pane.slots() {
+		b, ok := pane.lookup(s, pane.current-int64(k))
 		if !ok {
 			continue
 		}
-		col := leftX + p.leftW - 1 - 2*slot
+		col := pane.col(k)
 		if b.Ok > 0 {
 			p.box(top, col, b)
 		}
@@ -215,16 +255,19 @@ func (p *painter) box(top, col int, b series.Box) {
 	}
 }
 
-func (p *painter) timeLabels(row int) {
-	const labelLen = len("15:04")
-	for slot := 0; p.leftW-1-2*slot >= 0; slot++ {
-		paneCol := p.leftW - 1 - 2*slot
-		if paneCol+labelLen > p.leftW {
+func (p *painter) timeLabels(row int, pane boxPane) {
+	const textLen = len("15:04")
+	end := pane.x + pane.w
+	// Oldest slot first, so that the tick of a newer slot replaces the text of an older one.
+	for k := pane.slots() - 1; k >= 0; k-- {
+		start := time.Unix((pane.current-int64(k))*pane.seconds, 0).In(p.in.Zone)
+		if !pane.labeled(start) {
 			continue
 		}
-		t := time.Unix((p.in.Minute-int64(slot))*60, 0).In(p.in.Zone)
-		if t.Minute()%10 == 0 {
-			p.text(row, leftX+paneCol, t.Format("15:04"), false)
+		col := pane.col(k)
+		p.cells[row][col].Rune = '╵'
+		if col+textLen < end {
+			p.text(row, col+1, start.Format("15:04"), false)
 		}
 	}
 }
