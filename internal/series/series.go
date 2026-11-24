@@ -1,4 +1,4 @@
-// Package series holds the samples, minute boxes and session values of one host.
+// Package series holds the samples, minute boxes, hour boxes and session values of one host.
 // It never reads a clock: the caller gives all times and minute numbers.
 package series
 
@@ -8,8 +8,10 @@ import (
 )
 
 const (
-	ringSize    = 4096
-	keptMinutes = 2048
+	ringSize      = 4096
+	keptMinutes   = 2048
+	keptHours     = 512
+	minutesInHour = 60
 )
 
 type State int
@@ -26,7 +28,7 @@ type Sample struct {
 	RTT   time.Duration // only for Ok
 }
 
-// Box holds the counts of one minute and, when Ok > 0, the values of its ok RTTs.
+// Box holds the counts of one minute or hour and, when Ok > 0, the values of its ok RTTs.
 type Box struct {
 	Ok, Lost int
 	Min, Q1  time.Duration
@@ -63,28 +65,39 @@ type slot struct {
 	rtt      time.Duration
 }
 
-type minuteData struct {
+type bucket struct {
 	box     Box
 	pending int
-	raw     []time.Duration // sorted ok RTTs, kept while the minute is newest or has a pending sample
+	raw     []time.Duration // sorted ok RTTs, kept while the bucket is newest or has a pending sample
+}
+
+// bucketRange holds the boxes of the newest `kept` bucket numbers. A bucket is a minute or an hour.
+type bucketRange struct {
+	kept      int64
+	items     map[int64]*bucket
+	newest    int64
+	hasNewest bool
+}
+
+func newBucketRange(kept int64) bucketRange {
+	return bucketRange{kept: kept, items: make(map[int64]*bucket)}
 }
 
 type Series struct {
 	timeout time.Duration
 	ring    [ringSize]slot
 
-	minutes   map[int64]*minuteData
-	newest    int64
-	hasNewest bool
-	sumRTT    time.Duration
-	session   Session
-	last      Last
-	lastN     int64
-	hasLast   bool
+	minutes bucketRange
+	hours   bucketRange
+	sumRTT  time.Duration
+	session Session
+	last    Last
+	lastN   int64
+	hasLast bool
 }
 
 func New(timeout time.Duration) *Series {
-	return &Series{timeout: timeout, minutes: make(map[int64]*minuteData)}
+	return &Series{timeout: timeout, minutes: newBucketRange(keptMinutes), hours: newBucketRange(keptHours)}
 }
 
 // Send adds sample n as pending.
@@ -94,12 +107,16 @@ func (s *Series) Send(n int64, sendTime time.Time, minute int64) {
 	s.trackPending(minute)
 }
 
+func HourOf(minute int64) int64 { return minute / minutesInHour }
+
+func (s *Series) advance(minute int64) {
+	s.minutes.advance(minute)
+	s.hours.advance(HourOf(minute))
+}
+
 func (s *Series) trackPending(minute int64) {
-	if m := s.minutes[minute]; m != nil {
-		m.pending++
-	} else if s.kept(minute) {
-		s.minutes[minute] = &minuteData{pending: 1}
-	}
+	s.minutes.trackPending(minute)
+	s.hours.trackPending(HourOf(minute))
 }
 
 // SendFailure adds sample n as lost and makes it Last when it has the highest decided index.
@@ -149,13 +166,10 @@ func (s *Series) Sample(n int64) (Sample, bool) {
 }
 
 // Box returns false when the minute has no decided sample or left the kept range.
-func (s *Series) Box(minute int64) (Box, bool) {
-	m := s.minutes[minute]
-	if m == nil || m.box.Ok+m.box.Lost == 0 {
-		return Box{}, false
-	}
-	return m.box, true
-}
+func (s *Series) Box(minute int64) (Box, bool) { return s.minutes.box(minute) }
+
+// HourBox returns false when the hour has no decided sample or left the kept range.
+func (s *Series) HourBox(hour int64) (Box, bool) { return s.hours.box(hour) }
 
 func (s *Series) Session() Session { return s.session }
 
@@ -172,26 +186,6 @@ func (s *Series) lookup(n int64) *slot {
 	return sl
 }
 
-func (s *Series) kept(minute int64) bool {
-	return s.hasNewest && minute > s.newest-keptMinutes && minute <= s.newest
-}
-
-// advance moves the newest minute up, drops old boxes and drops raw RTTs that nothing needs.
-func (s *Series) advance(minute int64) {
-	if s.hasNewest && minute <= s.newest {
-		return
-	}
-	s.newest, s.hasNewest = minute, true
-	for k, m := range s.minutes {
-		switch {
-		case k <= s.newest-keptMinutes:
-			delete(s.minutes, k)
-		case k != s.newest && m.pending == 0:
-			m.raw = nil
-		}
-	}
-}
-
 func (s *Series) countOk(minute int64, rtt time.Duration) {
 	s.session.Ok++
 	s.sumRTT += rtt
@@ -201,33 +195,14 @@ func (s *Series) countOk(minute int64, rtt time.Duration) {
 	}
 	s.session.Max = max(s.session.Max, rtt)
 
-	m := s.minutes[minute]
-	if m == nil {
-		return
-	}
-	m.pending--
-	i, _ := slices.BinarySearch(m.raw, rtt)
-	m.raw = slices.Insert(m.raw, i, rtt)
-	m.box.Ok++
-	m.recompute()
-	s.releaseRaw(minute, m)
+	s.minutes.countOk(minute, rtt)
+	s.hours.countOk(HourOf(minute), rtt)
 }
 
 func (s *Series) countLost(minute int64) {
 	s.session.Lost++
-	m := s.minutes[minute]
-	if m == nil {
-		return
-	}
-	m.pending--
-	m.box.Lost++
-	s.releaseRaw(minute, m)
-}
-
-func (s *Series) releaseRaw(minute int64, m *minuteData) {
-	if minute != s.newest && m.pending == 0 {
-		m.raw = nil
-	}
+	s.minutes.countLost(minute)
+	s.hours.countLost(HourOf(minute))
 }
 
 func (s *Series) setLast(n int64, l Last) {
@@ -237,10 +212,75 @@ func (s *Series) setLast(n int64, l Last) {
 	s.last, s.lastN, s.hasLast = l, n, true
 }
 
+func (r *bucketRange) isKept(id int64) bool {
+	return r.hasNewest && id > r.newest-r.kept && id <= r.newest
+}
+
+func (r *bucketRange) trackPending(id int64) {
+	if bk := r.items[id]; bk != nil {
+		bk.pending++
+	} else if r.isKept(id) {
+		r.items[id] = &bucket{pending: 1}
+	}
+}
+
+// advance moves the newest bucket up, drops old boxes and drops raw RTTs that nothing needs.
+func (r *bucketRange) advance(id int64) {
+	if r.hasNewest && id <= r.newest {
+		return
+	}
+	r.newest, r.hasNewest = id, true
+	for k, bk := range r.items {
+		switch {
+		case k <= r.newest-r.kept:
+			delete(r.items, k)
+		case k != r.newest && bk.pending == 0:
+			bk.raw = nil
+		}
+	}
+}
+
+func (r *bucketRange) countOk(id int64, rtt time.Duration) {
+	bk := r.items[id]
+	if bk == nil {
+		return
+	}
+	bk.pending--
+	i, _ := slices.BinarySearch(bk.raw, rtt)
+	bk.raw = slices.Insert(bk.raw, i, rtt)
+	bk.box.Ok++
+	bk.recompute()
+	r.releaseRaw(id, bk)
+}
+
+func (r *bucketRange) countLost(id int64) {
+	bk := r.items[id]
+	if bk == nil {
+		return
+	}
+	bk.pending--
+	bk.box.Lost++
+	r.releaseRaw(id, bk)
+}
+
+func (r *bucketRange) releaseRaw(id int64, bk *bucket) {
+	if id != r.newest && bk.pending == 0 {
+		bk.raw = nil
+	}
+}
+
+func (r *bucketRange) box(id int64) (Box, bool) {
+	bk := r.items[id]
+	if bk == nil || bk.box.Ok+bk.box.Lost == 0 {
+		return Box{}, false
+	}
+	return bk.box, true
+}
+
 // recompute fills the box values from the raw RTTs with the nearest-rank rule.
-func (m *minuteData) recompute() {
-	k := len(m.raw)
-	rank := func(quarters int) time.Duration { return m.raw[(quarters*k+3)/4-1] }
-	m.box.Min, m.box.Max = m.raw[0], m.raw[k-1]
-	m.box.Q1, m.box.Median, m.box.Q3 = rank(1), rank(2), rank(3)
+func (bk *bucket) recompute() {
+	k := len(bk.raw)
+	rank := func(quarters int) time.Duration { return bk.raw[(quarters*k+3)/4-1] }
+	bk.box.Min, bk.box.Max = bk.raw[0], bk.raw[k-1]
+	bk.box.Q1, bk.box.Median, bk.box.Q3 = rank(1), rank(2), rank(3)
 }

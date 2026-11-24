@@ -267,3 +267,100 @@ func TestMinuteWithOnlyLossesHasCountsWithoutValues(t *testing.T) {
 		t.Fatalf("box: %+v", b)
 	}
 }
+
+func TestHourBoxQuantilesAcrossMinutes(t *testing.T) {
+	s := series.New(timeout)
+	for i, r := range []int{1, 2, 100} {
+		sendReply(s, int64(i), 60, t0, ms(r))
+	}
+	for i, r := range []int{3, 4, 5} {
+		sendReply(s, int64(3+i), 61, t0, ms(r))
+	}
+	b, ok := s.HourBox(1)
+	if !ok {
+		t.Fatal("hour 1 box missing")
+	}
+	got := [5]time.Duration{b.Min, b.Q1, b.Median, b.Q3, b.Max}
+	want := [5]time.Duration{ms(1), ms(2), ms(3), ms(5), ms(100)}
+	if got != want || b.Ok != 6 || b.Lost != 0 {
+		t.Fatalf("got %v %+v, want %v", got, b, want)
+	}
+}
+
+func TestLateReplyUpdatesSendHourBox(t *testing.T) {
+	s := series.New(timeout)
+	sendReply(s, 0, 59, t0, ms(10))
+	s.Send(1, t0, 59)
+	s.Send(2, t0, 60)
+	s.Reply(1, t0.Add(ms(30)))
+
+	b, _ := s.HourBox(0)
+	if b.Ok != 2 || b.Min != ms(10) || b.Max != ms(30) {
+		t.Fatalf("hour 0 box: %+v", b)
+	}
+	if _, ok := s.HourBox(1); ok {
+		t.Fatal("hour 1 has no decided sample and must have no box")
+	}
+}
+
+func TestHourBoxesOlderThan512HoursAreDropped(t *testing.T) {
+	s := series.New(timeout)
+	sendReply(s, 0, 10*60, t0, ms(10))
+	sendReply(s, 1, 521*60, t0, ms(10))
+	if _, ok := s.HourBox(10); !ok {
+		t.Fatal("hour 10 must stay while newest is 521")
+	}
+	sendReply(s, 2, 522*60, t0, ms(10))
+	if _, ok := s.HourBox(10); ok {
+		t.Fatal("hour 10 must be dropped when newest is 522")
+	}
+	if _, ok := s.HourBox(521); !ok {
+		t.Fatal("hour 521 must stay")
+	}
+}
+
+func TestDecisionAfterHourLeftRangeChangesNoHourBox(t *testing.T) {
+	s := series.New(timeout)
+	s.Send(0, t0, 100)
+	sendReply(s, 1, 600*60, t0, ms(10))
+	s.Reply(0, t0.Add(ms(10)))
+	if _, ok := s.HourBox(1); ok {
+		t.Fatal("box of a dropped hour must not return")
+	}
+	s.Send(2, t0, 100)
+	s.Expire(t0.Add(timeout))
+	if _, ok := s.HourBox(1); ok {
+		t.Fatal("box of a dropped hour must not return")
+	}
+	if b, ok := s.HourBox(600); !ok || b.Ok != 1 || b.Lost != 0 {
+		t.Fatalf("hour 600 box: %+v, %v", b, ok)
+	}
+}
+
+func TestDecisionAfterMinuteLeftRangeChangesHourBox(t *testing.T) {
+	s := series.New(timeout)
+	s.Send(0, t0, 100)
+	sendReply(s, 1, 3000, t0, ms(10))
+	s.Reply(0, t0.Add(ms(20)))
+	b, ok := s.HourBox(1)
+	if !ok || b.Ok != 1 || b.Max != ms(20) {
+		t.Fatalf("hour 1 box: %+v, %v", b, ok)
+	}
+	s.Send(2, t0, 100)
+	s.Expire(t0.Add(timeout))
+	if b, _ := s.HourBox(1); b.Ok != 1 || b.Lost != 1 {
+		t.Fatalf("hour 1 box: %+v", b)
+	}
+	if _, ok := s.Box(100); ok {
+		t.Fatal("box of a dropped minute must not return")
+	}
+}
+
+func TestHourWithOnlyLossesHasCountsWithoutValues(t *testing.T) {
+	s := series.New(timeout)
+	s.SendFailure(0, 60, "x")
+	b, ok := s.HourBox(1)
+	if !ok || b.Lost != 1 || b.Ok != 0 || b.Max != 0 {
+		t.Fatalf("box: %+v", b)
+	}
+}
