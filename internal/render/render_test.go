@@ -241,31 +241,34 @@ func TestHeaderCutAtNarrowWidth(t *testing.T) {
 }
 
 func TestLayout(t *testing.T) {
+	// The session starts at the beginning of an hour: 60 minutes are one hour.
 	tests := []struct {
 		w                    int
-		hourCount            int64
+		minuteCount          int64
 		hourW, minuteW, rawW int
 	}{
-		{26, 1, 2, 10, 6},
-		{26, 2, 4, 8, 6},
-		{26, 3, 6, 6, 6},
-		{31, 1, 2, 14, 7},
-		{31, 2, 4, 12, 7},
-		{31, 3, 6, 10, 7},
-		{31, 4, 6, 10, 7},
-		{200, 1, 2, 126, 64},
-		{200, 12, 24, 104, 64},
-		{200, 31, 62, 66, 64},
-		{200, 32, 64, 64, 64},
-		{200, 33, 64, 64, 64},
-		{201, 1, 2, 127, 64},
-		{201, 32, 64, 65, 64},
+		{26, 1, 2, 2, 14},
+		{26, 3, 2, 6, 10},
+		{26, 4, 2, 6, 10},
+		{26, 120, 4, 6, 8},
+		{26, 180, 6, 6, 6},
+		{31, 1, 2, 2, 19},
+		{31, 240, 6, 6, 11},
+		{200, 1, 2, 2, 188},
+		{200, 31, 2, 62, 128},
+		{200, 32, 2, 64, 126},
+		{200, 33, 2, 64, 126},
+		{200, 12 * 60, 24, 64, 104},
+		{200, 32 * 60, 64, 64, 64},
+		{200, 33 * 60, 64, 64, 64},
+		{201, 1, 2, 2, 189},
+		{201, 32 * 60, 64, 64, 65},
 	}
 	for _, tc := range tests {
-		t.Run(fmt.Sprintf("W=%d hours=%d", tc.w, tc.hourCount), func(t *testing.T) {
-			m := utcMinute(12, 5)
+		t.Run(fmt.Sprintf("W=%d minutes=%d", tc.w, tc.minuteCount), func(t *testing.T) {
+			m := utcMinute(12, 59)
 			in := testInput(tc.w, 5, m, 0, host("h", series.New(timeout)))
-			in.FirstMinute = m - 60*(tc.hourCount-1)
+			in.FirstMinute = m - (tc.minuteCount - 1)
 			const lossRow = 3
 			var seps []int
 			for col, c := range Frame(in)[lossRow] {
@@ -294,21 +297,18 @@ func TestTimeLabels(t *testing.T) {
 		zone      *time.Location
 		want      string
 	}{
-		// At 26 columns the hour pane is columns 6–7 and the minute pane is columns 9–18.
-		{"tick with its text", 26, utcMinute(13, 13), 1, time.UTC,
-			spaces(12) + "╵13:10" + spaces(8)},
-		{"tick with no text, the text does not fit", 26, utcMinute(13, 12), 1, time.UTC,
-			spaces(14) + "╵" + spaces(11)},
-		// At 27 columns the minute pane is columns 9–19: slot 5 is in pane column 0.
-		{"tick in pane column 0 of an odd pane", 27, utcMinute(13, 15), 1, time.UTC,
-			spaces(9) + "╵13:10" + spaces(12)},
-		{"newest minute slot with a tick only", 26, utcMinute(13, 10), 1, time.UTC,
-			spaces(18) + "╵" + spaces(7)},
-		{"hour tick with no text", 26, utcMinute(12, 18), 1, time.UTC,
-			spaces(7) + "╵" + spaces(18)},
+		// At 38 columns the hour pane is columns 6–7 and the minute pane is columns 9–18.
+		{"tick with its text", 38, utcMinute(13, 13), 1, time.UTC,
+			spaces(12) + "╵13:10" + spaces(20)},
+		{"tick with no text, the text does not fit", 38, utcMinute(13, 12), 1, time.UTC,
+			spaces(14) + "╵" + spaces(23)},
+		{"newest minute slot with a tick only", 38, utcMinute(13, 10), 1, time.UTC,
+			spaces(18) + "╵" + spaces(19)},
+		{"hour tick with no text", 38, utcMinute(12, 18), 1, time.UTC,
+			spaces(7) + "╵" + spaces(30)},
 		// 12:18 UTC is 18:03 at +05:45, and hour 12 UTC starts at 17:45 there.
-		{"minute label at a 45-minute offset", 26, utcMinute(12, 18), 1, plus0545,
-			spaces(12) + "╵18:00" + spaces(8)},
+		{"minute label at a 45-minute offset", 38, utcMinute(12, 18), 1, plus0545,
+			spaces(12) + "╵18:00" + spaces(20)},
 		// At 80 columns with the hour pane at the cap: hour pane 6–29 (hours 2–13), minute pane 31–54.
 		{"hour labels at hours divisible by 4", 80, utcMinute(13, 5), 20, time.UTC,
 			spaces(11) + "╵04:00  ╵08:00  ╵" + spaces(16) + "╵13:00" + spaces(30)},
@@ -319,7 +319,7 @@ func TestTimeLabels(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			in := testInput(tc.width, 5, tc.minute, 0, host("h", series.New(timeout)))
-			in.FirstMinute = tc.minute - 60*(tc.hourCount-1)
+			in.FirstMinute = 60 * (series.HourOf(tc.minute) - (tc.hourCount - 1))
 			in.Zone = tc.zone
 			if got := rowText(Frame(in)[4]); got != tc.want {
 				t.Fatalf("\n got %q\nwant %q", got, tc.want)
@@ -361,20 +361,23 @@ func stabilitySeries(count int64, newest int64) *series.Series {
 
 func TestStability(t *testing.T) {
 	const (
-		w, h    = 47, 7 // third = 13, G = 4, one hour
+		w, h    = 47, 7 // third = 13, G = 4, one hour, the minute pane at the cap of 6 slots
 		minuteX = 9
-		minuteW = 24
-		rawX    = 34
-		rawW    = 13
+		minuteW = 12
+		rawX    = 22
+		rawW    = 25
 		S       = 180
 	)
 	minute := utcMinute(12, 5)
 	s := stabilitySeries(S+2, minute)
-	before := Frame(testInput(w, h, minute, S, host("h", s)))
-	after := Frame(testInput(w, h, minute, S+2, host("h", s)))
-	nextIn := testInput(w, h, minute+1, S+2, host("h", s))
-	nextIn.FirstMinute = minute
-	nextMinute := Frame(nextIn)
+	frame := func(minute, samples int64) [][]Cell {
+		in := testInput(w, h, minute, samples, host("h", s))
+		in.FirstMinute = utcMinute(12, 0)
+		return Frame(in)
+	}
+	before := frame(minute, S)
+	after := frame(minute, S+2)
+	nextMinute := frame(minute+1, S+2)
 
 	minuteDrawn, rawDrawn := 0, 0
 	for row := 1; row <= 5; row++ {
@@ -414,23 +417,23 @@ func TestStability(t *testing.T) {
 	}
 }
 
-func TestRawPaneAndLastMinuteColumnDoNotDependOnHourCount(t *testing.T) {
+func TestRawPaneDoesNotDependOnHourCount(t *testing.T) {
 	const (
-		w, h        = 47, 7 // third = 13, the cap is 6 hours
-		lastMinuteX = 32
+		w, h = 47, 7 // third = 13, the cap is 6 hours
+		rawX = 32    // with both box panes at the cap
 	)
 	minute := utcMinute(12, 5)
 	s := stabilitySeries(300, minute)
 	ref := Frame(testInput(w, h, minute, 300, host("h", s)))
-	if ref[4][lastMinuteX].Rune == ' ' {
-		t.Fatal("the last minute column is empty, the test proves nothing")
+	if ref[4][rawX].Rune == ' ' {
+		t.Fatal("the first raw column is empty, the test proves nothing")
 	}
 	for hourCount := int64(2); hourCount <= 8; hourCount++ {
 		in := testInput(w, h, minute, 300, host("h", s))
 		in.FirstMinute = minute - 60*(hourCount-1)
 		got := Frame(in)
 		for row := 1; row < h; row++ {
-			for col := lastMinuteX; col < w; col++ {
+			for col := rawX; col < w; col++ {
 				if got[row][col] != ref[row][col] {
 					t.Errorf("hours %d: row %d column %d is %v, with one hour it is %v",
 						hourCount, row, col, got[row][col], ref[row][col])
@@ -440,38 +443,31 @@ func TestRawPaneAndLastMinuteColumnDoNotDependOnHourCount(t *testing.T) {
 	}
 }
 
-func TestMinuteSlotsDoNotDependOnFirstMinute(t *testing.T) {
+func TestMinuteSlotsDoNotDependOnPaneWidth(t *testing.T) {
 	const (
-		w, h       = 80, 5 // third = 24
-		lastX      = 54    // the last column of the minute pane
-		labelRow   = 4
-		narrowW    = 24 // the hour pane is at the cap
-		textLen    = 5
-		olderTextX = 32 // in the narrow pane; the text of 12:00 covers it only in the wide pane
+		w, h        = 80, 5 // third = 24, the cap is 12 slots
+		labelRow    = 4
+		narrowSlots = 6
+		narrowLastX = 20 // the minute pane is columns 9–20 with 6 slots, 9–32 with 12 slots
+		wideLastX   = 32
 	)
 	minute := utcMinute(12, 13)
 	s := stabilitySeries(40*24, minute)
-	wide := Frame(testInput(w, h, minute, 0, host("h", s)))
-	narrowIn := testInput(w, h, minute, 0, host("h", s))
-	narrowIn.FirstMinute = minute - 20*60
-	narrow := Frame(narrowIn)
-	if wide[labelRow][olderTextX] == narrow[labelRow][olderTextX] {
-		t.Fatal("no older text in the columns of the narrow pane, the test proves nothing")
+	frame := func(firstMinute int64) [][]Cell {
+		in := testInput(w, h, minute, 0, host("h", s))
+		in.FirstMinute = firstMinute
+		return Frame(in)
 	}
-
-	for k := range narrowW / 2 {
-		col := lastX - 2*k
-		for row := 1; row < labelRow; row++ {
-			if wide[row][col] != narrow[row][col] {
-				t.Errorf("slot %d row %d: wide %v, narrow %v", k, row, wide[row][col], narrow[row][col])
-			}
-		}
-		if time.Unix((minute-int64(k))*60, 0).UTC().Minute()%10 != 0 {
-			continue
-		}
-		for c := col; c <= min(col+textLen, lastX); c++ {
-			if wide[labelRow][c] != narrow[labelRow][c] {
-				t.Errorf("slot %d label column %d: wide %v, narrow %v", k, c, wide[labelRow][c], narrow[labelRow][c])
+	narrow := frame(minute - (narrowSlots - 1))
+	wide := frame(utcMinute(12, 0))
+	if narrow[labelRow][narrowLastX-6].Rune != '╵' || narrow[1][narrowLastX].Rune == ' ' {
+		t.Fatal("no label or no box in the narrow pane, the test proves nothing")
+	}
+	for d := range 2 * narrowSlots {
+		for row := 1; row <= labelRow; row++ {
+			if narrow[row][narrowLastX-d] != wide[row][wideLastX-d] {
+				t.Errorf("row %d, %d columns left of the pane end: narrow %v, wide %v",
+					row, d, narrow[row][narrowLastX-d], wide[row][wideLastX-d])
 			}
 		}
 	}
@@ -522,7 +518,7 @@ func TestHourPaneMovesOnlyWithTheHour(t *testing.T) {
 
 func TestRawPaneWiderThanSampleRing(t *testing.T) {
 	const (
-		width   = 6155 // rawW = 2049 pairs, more than the ring holds
+		width   = 2062 // rawW = 2050 pairs, more than the ring holds
 		height  = 5
 		samples = 5000
 		minute  = 1
@@ -542,8 +538,8 @@ func TestRawPaneWiderThanSampleRing(t *testing.T) {
 	in := testInput(width, height, minute, samples, host("a", s))
 	cells := Frame(in)
 
-	const rawW = (width - 8) / 3
-	const rawX = width - rawW
+	const rawX = 12 // one hour and one minute
+	const rawW = width - rawX
 	newestPair := int64(samples-1) / 2
 	oldestRingPair := int64(samples-4096) / 2
 	if 2*rawW <= 4096 || int64(samples) <= 4096 {

@@ -68,14 +68,12 @@ func Frame(in Input) [][]Cell {
 		return cells
 	}
 	p.levels = dotRows * p.graphH
-	p.rawW = third
-	p.rawX = in.Width - p.rawW
+	paneW := func(count int64) int { return int(min(2*count, int64(2*(third/2)))) }
 
 	hour := series.HourOf(in.Minute)
-	hourCount := hour - series.HourOf(in.FirstMinute) + 1
 	p.hours = boxPane{
 		x:       hourX,
-		w:       int(min(2*hourCount, int64(2*(third/2)))),
+		w:       paneW(hour - series.HourOf(in.FirstMinute) + 1),
 		current: hour,
 		seconds: int64(time.Hour / time.Second),
 		lookup:  (*series.Series).HourBox,
@@ -84,12 +82,14 @@ func Frame(in Input) [][]Cell {
 	minuteX := p.hours.x + p.hours.w + 1
 	p.minutes = boxPane{
 		x:       minuteX,
-		w:       p.rawX - 1 - minuteX,
+		w:       paneW(in.Minute - in.FirstMinute + 1),
 		current: in.Minute,
 		seconds: 60,
 		lookup:  (*series.Series).Box,
 		labeled: func(start time.Time) bool { return start.Minute()%10 == 0 },
 	}
+	p.rawX = p.minutes.x + p.minutes.w + 1
+	p.rawW = in.Width - p.rawX
 
 	for i, h := range in.Hosts {
 		p.band(i*bandH, h)
