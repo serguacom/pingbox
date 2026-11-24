@@ -103,6 +103,7 @@ func (p *painter) band(top int, h Host) {
 	for row := top + 1; row <= lossRow; row++ {
 		p.cells[row][p.sepX].Rune = '│'
 	}
+	p.text(lossRow, 0, fmt.Sprintf("%*s", labelW, "loss"), false)
 	p.scaleLabels(top)
 	p.leftPane(top, h.Series)
 	p.rightPane(top, h.Series)

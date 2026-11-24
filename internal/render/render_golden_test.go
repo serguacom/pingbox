@@ -38,7 +38,7 @@ func TestGoldenOneHost(t *testing.T) {
 		"h (10.0.0.1)  last  600ms  ",
 		"   1s┤       ⣀ ⣷│       ⡀⢰⢸",
 		" 10ms┤       ⣾ ⣽│      ⣸⡇⣸⣾",
-		"             ▆  │       ▐  ",
+		" loss        ▆  │       ▐  ",
 		"         12:00             ",
 	}, []string{
 		noRed(27),
@@ -62,11 +62,11 @@ func TestGoldenTwoHosts(t *testing.T) {
 		"h (10.0.0.1)  last 20.0ms  ",
 		"   1s┤          │          ",
 		" 10ms┤         ⢿│         ⣸",
-		"                │          ",
+		" loss           │          ",
 		"10.0.0.2  last   lost  loss",
 		"   1s┤          │          ",
 		" 10ms┤          │          ",
-		"               █│         ▌",
+		" loss          █│         ▌",
 		spaces(27),
 	}, []string{
 		noRed(27),
@@ -87,7 +87,7 @@ func TestGoldenNoSamples(t *testing.T) {
 		"h (10.0.0.1)  last      -  ",
 		"   1s┤          │          ",
 		" 10ms┤          │          ",
-		"                │          ",
+		" loss           │          ",
 		spaces(27),
 	}, []string{noRed(27), noRed(27), noRed(27), noRed(27), noRed(27)})
 }
@@ -103,7 +103,7 @@ func TestGoldenOddSampleCount(t *testing.T) {
 		"h (10.0.0.1)  last 50.0ms  ",
 		"   1s┤         ⣀│         ⡀",
 		" 10ms┤         ⢿│        ⣀⡇",
-		"                │          ",
+		" loss           │          ",
 		spaces(27),
 	}, []string{noRed(27), noRed(27), noRed(27), noRed(27), noRed(27)})
 }
@@ -117,7 +117,7 @@ func TestGoldenPendingSample(t *testing.T) {
 		"h (10.0.0.1)  last 2.00ms  ",
 		"   1s┤          │          ",
 		" 10ms┤         ⢀│         ⡀",
-		"                │          ",
+		" loss           │          ",
 		spaces(27),
 	}, []string{noRed(27), noRed(27), noRed(27), noRed(27), noRed(27)})
 }
@@ -136,7 +136,7 @@ func TestGoldenLossInPair(t *testing.T) {
 		"h (10.0.0.1)  last   lost  ",
 		"   1s┤          │          ",
 		" 10ms┤         ⢀│       ⢀⡀ ",
-		"               ▇│       ▌▐█",
+		" loss          ▇│       ▌▐█",
 		spaces(27),
 	}, []string{
 		noRed(27),
@@ -155,7 +155,7 @@ func TestGoldenValueBelowMin(t *testing.T) {
 		"h (10.0.0.1)  last  500µs  ",
 		"   1s┤          │          ",
 		" 10ms┤         ⢀│         ⡀",
-		"                │          ",
+		" loss           │          ",
 		spaces(27),
 	}, []string{noRed(27), noRed(27), noRed(27), noRed(27), noRed(27)})
 }
@@ -211,7 +211,7 @@ func TestGoldenBoxShapes(t *testing.T) {
 		"h (10.0.0.1)  last  600ms  ",
 		"   1s┤   ⢀ ⡆ ⣧ ⣣│          ",
 		" 10ms┤ ⠈   ⡎ ⡝ ⡟│          ",
-		"                │          ",
+		" loss           │          ",
 		spaces(27),
 	}, []string{noRed(27), noRed(27), noRed(27), noRed(27), noRed(27)})
 }
@@ -228,7 +228,7 @@ func TestGoldenBoxesWithoutValues(t *testing.T) {
 		"h (10.0.0.1)  last   lost  ",
 		"   1s┤          │          ",
 		" 10ms┤     ⢀    │          ",
-		"           ▇   █│          ",
+		" loss      ▇   █│          ",
 		spaces(27),
 	}, []string{
 		noRed(27),
@@ -255,7 +255,7 @@ func TestGoldenScaleLabels(t *testing.T) {
 			" 10ms┤          │          ",
 			"     │          │          ",
 			"  1ms┤          │          ",
-			"                │          ",
+			" loss           │          ",
 			spaces(27),
 		}},
 		{"min 100µs", 100 * time.Microsecond, 8, []string{
@@ -265,7 +265,7 @@ func TestGoldenScaleLabels(t *testing.T) {
 			" 10ms┤          │          ",
 			"  1ms┤          │          ",
 			"100µs┤          │          ",
-			"                │          ",
+			" loss           │          ",
 			spaces(27),
 		}},
 		// 100ms and 1s share the top row, 1ms and 10ms share the bottom row.
@@ -273,7 +273,7 @@ func TestGoldenScaleLabels(t *testing.T) {
 			"h (10.0.0.1)  last      -  ",
 			"   1s┤          │          ",
 			" 10ms┤          │          ",
-			"                │          ",
+			" loss           │          ",
 			spaces(27),
 		}},
 	}
