@@ -193,13 +193,13 @@ func TestHeader(t *testing.T) {
 		want    string
 	}{
 		{"IP literal", host("10.0.0.1", empty), 0,
-			"10.0.0.1  last      -  loss      -  min      -  avg      -  max      -"},
+			"10.0.0.1  last      -  loss        -  min      -  avg      -  max      -"},
 		{"no decided sample", host("h", pending), 1,
-			"h (10.0.0.1)  last      -  loss      -  min      -  avg      -  max      -"},
+			"h (10.0.0.1)  last      -  loss        -  min      -  avg      -  max      -"},
 		{"lost", host("h", lost), 3,
-			"h (10.0.0.1)  last   lost  loss  33.3%  min 10.0ms  avg 20.0ms  max 30.0ms"},
+			"h (10.0.0.1)  last   lost  loss  33.333%  min 10.0ms  avg 20.0ms  max 30.0ms"},
 		{"send failure", host("h", failure), 2,
-			"h (10.0.0.1)  last send: network is unreachable  loss  50.0%  min 1.50ms  avg 1.50ms  max 1.50ms"},
+			"h (10.0.0.1)  last send: network is unreachable  loss  50.000%  min 1.50ms  avg 1.50ms  max 1.50ms"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -220,8 +220,8 @@ func TestHeaderValueWidthDoesNotMoveNextField(t *testing.T) {
 	addOk(long, 1, 1, ms(212))
 
 	want := []string{
-		"h (10.0.0.1)  last 2.00ms  loss   0.0%  min 2.00ms  avg  107ms  max  212ms",
-		"h (10.0.0.1)  last  212ms  loss   0.0%  min 2.00ms  avg  107ms  max  212ms",
+		"h (10.0.0.1)  last 2.00ms  loss   0.000%  min 2.00ms  avg  107ms  max  212ms",
+		"h (10.0.0.1)  last  212ms  loss   0.000%  min 2.00ms  avg  107ms  max  212ms",
 	}
 	for i, s := range []*series.Series{short, long} {
 		got := strings.TrimRight(rowText(Frame(testInput(80, 5, 1, 2, host("h", s)))[0]), " ")

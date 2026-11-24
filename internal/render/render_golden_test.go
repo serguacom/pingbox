@@ -221,7 +221,7 @@ func TestGoldenBoxShapes(t *testing.T) {
 	in := testInput(38, 5, m, samplesAfterBoxes, host("h", s))
 	in.FirstMinute = m - 4
 	assertFrame(t, Frame(in), []string{
-		"h (10.0.0.1)  last  600ms  loss   0.0%",
+		"h (10.0.0.1)  last  600ms  loss   0.00",
 		"   1s┤ ⣧│   ⢀ ⡆ ⣧ ⣣│                  ",
 		" 10ms┤ ⡞│ ⠈   ⡎ ⡝ ⡟│                  ",
 		" loss   │          │                  ",
@@ -241,7 +241,7 @@ func TestGoldenBoxesWithoutValues(t *testing.T) {
 	in := testInput(38, 5, m, samplesAfterBoxes, host("h", s))
 	in.FirstMinute = m - 4
 	assertFrame(t, Frame(in), []string{
-		"h (10.0.0.1)  last   lost  loss  75.0%",
+		"h (10.0.0.1)  last   lost  loss  75.00",
 		"   1s┤  │          │                  ",
 		" 10ms┤ ⢀│     ⢀    │                  ",
 		" loss  ▇│     ▇   █│                  ",

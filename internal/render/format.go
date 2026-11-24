@@ -33,14 +33,22 @@ func roundSignificant(d time.Duration) time.Duration {
 	return (d + scale/2) / scale * scale
 }
 
-// FormatPercent gives part/whole as a percentage with one decimal, rounded half away from
-// zero, or "-" when whole is 0.
+// FormatPercent gives part/whole as a percentage with three decimals, rounded half away
+// from zero, or "-" when whole is 0. Only part 0 gives 0.000% and only part == whole
+// gives 100.000%.
 func FormatPercent(part, whole int) string {
 	if whole == 0 {
 		return "-"
 	}
-	tenths := (2000*part + whole) / (2 * whole)
-	return fmt.Sprintf("%d.%d%%", tenths/10, tenths%10)
+	const full = 100000
+	thousandths := (2*full*part + whole) / (2 * whole)
+	switch {
+	case part > 0 && thousandths == 0:
+		thousandths = 1
+	case part < whole && thousandths == full:
+		thousandths = full - 1
+	}
+	return fmt.Sprintf("%d.%03d%%", thousandths/1000, thousandths%1000)
 }
 
 // HostTitle gives "name (address)", or only the address when the name is the address text

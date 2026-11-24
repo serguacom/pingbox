@@ -289,7 +289,7 @@ func header(h Host) string {
 	if sess.Ok > 0 {
 		minRTT, avgRTT, maxRTT = FormatDuration(sess.Min), FormatDuration(sess.Avg), FormatDuration(sess.Max)
 	}
-	return fmt.Sprintf("%s  last %s  loss %6s  min %6s  avg %6s  max %6s",
+	return fmt.Sprintf("%s  last %s  loss %8s  min %6s  avg %6s  max %6s",
 		HostTitle(h.Name, h.Addr), last, FormatPercent(sess.Lost, sess.Ok+sess.Lost), minRTT, avgRTT, maxRTT)
 }
 

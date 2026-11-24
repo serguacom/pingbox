@@ -31,10 +31,10 @@ func TestWriteSummary(t *testing.T) {
 	})
 
 	want := "--- a.example (192.0.2.1) ---\n" +
-		"4 sent, 3 received, 25.0% loss\n" +
+		"4 sent, 3 received, 25.000% loss\n" +
 		"min/avg/max = 10.0ms/20.0ms/30.0ms\n" +
 		"--- 127.0.0.1 ---\n" +
-		"2 sent, 0 received, 100.0% loss\n"
+		"2 sent, 0 received, 100.000% loss\n"
 	if out.String() != want {
 		t.Errorf("summary =\n%s\nwant\n%s", out.String(), want)
 	}
