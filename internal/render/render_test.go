@@ -3,6 +3,7 @@ package render
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -475,7 +476,7 @@ func TestRawPaneDoesNotDependOnHourCount(t *testing.T) {
 	minute := utcMinute(12, 5)
 	s := stabilitySeries(300, minute)
 	ref := Frame(testInput(w, h, minute, 300, host("h", s)))
-	if ref[4][rawX].Rune == ' ' {
+	if !slices.ContainsFunc(ref[1:5], func(row []Cell) bool { return row[rawX].Rune != ' ' }) {
 		t.Fatal("the first raw column is empty, the test proves nothing")
 	}
 	for hourCount := int64(2); hourCount <= 8; hourCount++ {

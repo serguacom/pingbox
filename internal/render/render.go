@@ -245,9 +245,7 @@ func (p *painter) sample(top, col int, s *series.Series, n int64, dots *[dotRows
 		return false
 	}
 	if smp.State == series.Ok {
-		for k := range p.level(smp.RTT) + 1 {
-			p.dot(top, col, k, dots)
-		}
+		p.dot(top, col, p.level(smp.RTT), dots)
 	}
 	return smp.State == series.Lost
 }

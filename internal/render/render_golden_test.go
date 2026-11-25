@@ -40,8 +40,8 @@ func TestGoldenOneHost(t *testing.T) {
 	in.FirstMinute = m - 1
 	assertFrame(t, Frame(in), []string{
 		"h (10.0.0.1)  last  600ms ",
-		"   1s┤ ⣀ ⣷│            ⡀⢰⢸",
-		" 10ms┤ ⣾ ⣽│           ⣸⡇⣸⣾",
+		"   1s┤ ⣀ ⣷│            ⡀⠐⠈",
+		" 10ms┤ ⣾ ⣽│           ⡈ ⡀⠂",
 		" loss  ▆  │            ▐  ",
 		spaces(26),
 	}, []string{
@@ -65,7 +65,7 @@ func TestGoldenTwoHosts(t *testing.T) {
 	assertFrame(t, Frame(testInput(26, 9, m, 2, host("h", a), literal)), []string{
 		"h (10.0.0.1)  last 20.0ms ",
 		"   1s┤                    ",
-		" 10ms┤                   ⣸",
+		" 10ms┤                   ⡈",
 		" loss                     ",
 		"10.0.0.2  last   lost  los",
 		"   1s┤                    ",
@@ -105,7 +105,7 @@ func TestGoldenOddSampleCount(t *testing.T) {
 	assertFrame(t, Frame(testInput(26, 5, m, 3, host("h", s))), []string{
 		"h (10.0.0.1)  last 50.0ms ",
 		"   1s┤                   ⡀",
-		" 10ms┤                  ⣀⡇",
+		" 10ms┤                  ⣀ ",
 		" loss                     ",
 		spaces(26),
 	}, []string{noRed(26), noRed(26), noRed(26), noRed(26), noRed(26)})
