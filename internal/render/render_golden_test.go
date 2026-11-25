@@ -9,8 +9,8 @@ import (
 	"pingbox/internal/series"
 )
 
-// Golden frames use the default scale, 1 ms to 1 s. At 26 columns with one hour and one minute:
-// 0–4 label, 5 axis, 6–7 hour pane, 8 separator, 9–10 minute pane, 11 separator, 12–25 raw pane.
+// Golden frames use the default scale, 1 ms to 1 s. At 26 columns in the first minute both box
+// panes are hidden: 0–4 label, 5 axis, 6–25 raw pane.
 // With G = 2 there are 8 levels:
 //
 //	level 0: < 2.37ms   2: 5.62ms–13.3ms   4: 31.6ms–75.0ms   6: 178ms–422ms
@@ -21,9 +21,6 @@ import (
 func spaces(n int) string { return strings.Repeat(" ", n) }
 
 func noRed(n int) string { return strings.Repeat(".", n) }
-
-// hourTickRow is the time-label row at 26 columns for a minute of hour 12 with no minute label.
-var hourTickRow = spaces(7) + "╵" + spaces(18)
 
 func TestGoldenOneHost(t *testing.T) {
 	m := utcMinute(12, 3)
@@ -38,20 +35,20 @@ func TestGoldenOneHost(t *testing.T) {
 	addOk(s, 7, m, ms(600)) // level 7
 	// Minute m-1: min=Q1 2ms (0), median 20ms (3), Q3=max 50ms (4), 1 of 4 lost.
 	// Minute m: min=Q1 1ms (0), median 7ms (2), Q3 200ms (6), max 600ms (7).
-	// Hour 12: min 1ms (0), Q1 2ms (0), median 20ms (3), Q3 200ms (6), max 600ms (7), 1 of 8 lost.
+	// One hour: the hour pane is hidden, the minute pane is columns 6–9.
 	in := testInput(26, 5, m, 8, host("h", s))
 	in.FirstMinute = m - 1
 	assertFrame(t, Frame(in), []string{
 		"h (10.0.0.1)  last  600ms ",
-		"   1s┤ ⣷│ ⣀ ⣷│         ⡀⢰⢸",
-		" 10ms┤ ⣾│ ⣾ ⣽│        ⣸⡇⣸⣾",
-		" loss  ▅│ ▆  │         ▐  ",
-		hourTickRow,
+		"   1s┤ ⣀ ⣷│            ⡀⢰⢸",
+		" 10ms┤ ⣾ ⣽│           ⣸⡇⣸⣾",
+		" loss  ▆  │            ▐  ",
+		spaces(26),
 	}, []string{
 		noRed(26),
 		noRed(26),
 		noRed(26),
-		".......R..R............R..",
+		".......R...............R..",
 		noRed(26),
 	})
 }
@@ -67,14 +64,14 @@ func TestGoldenTwoHosts(t *testing.T) {
 	literal := Host{Name: "10.0.0.2", Addr: netip.MustParseAddr("10.0.0.2"), Series: b}
 	assertFrame(t, Frame(testInput(26, 9, m, 2, host("h", a), literal)), []string{
 		"h (10.0.0.1)  last 20.0ms ",
-		"   1s┤  │  │              ",
-		" 10ms┤ ⢿│ ⢿│             ⣸",
-		" loss   │  │              ",
+		"   1s┤                    ",
+		" 10ms┤                   ⣸",
+		" loss                     ",
 		"10.0.0.2  last   lost  los",
-		"   1s┤  │  │              ",
-		" 10ms┤  │  │              ",
-		" loss  █│ █│             ▌",
-		hourTickRow,
+		"   1s┤                    ",
+		" 10ms┤                    ",
+		" loss                    ▌",
+		spaces(26),
 	}, []string{
 		noRed(26),
 		noRed(26),
@@ -83,7 +80,7 @@ func TestGoldenTwoHosts(t *testing.T) {
 		noRed(26),
 		noRed(26),
 		noRed(26),
-		".......R..R..............R",
+		".........................R",
 		noRed(26),
 	})
 }
@@ -92,10 +89,10 @@ func TestGoldenNoSamples(t *testing.T) {
 	m := utcMinute(12, 5)
 	assertFrame(t, Frame(testInput(26, 5, m, 0, host("h", series.New(timeout)))), []string{
 		"h (10.0.0.1)  last      - ",
-		"   1s┤  │  │              ",
-		" 10ms┤  │  │              ",
-		" loss   │  │              ",
-		hourTickRow,
+		"   1s┤                    ",
+		" 10ms┤                    ",
+		" loss                     ",
+		spaces(26),
 	}, []string{noRed(26), noRed(26), noRed(26), noRed(26), noRed(26)})
 }
 
@@ -105,13 +102,12 @@ func TestGoldenOddSampleCount(t *testing.T) {
 	addOk(s, 0, m, ms(2))  // level 0
 	addOk(s, 1, m, ms(2))  // level 0
 	addOk(s, 2, m, ms(50)) // level 4, left dot column of pair 1
-	// Minute and hour box: min=Q1=median 2ms (0), Q3=max 50ms (4).
 	assertFrame(t, Frame(testInput(26, 5, m, 3, host("h", s))), []string{
 		"h (10.0.0.1)  last 50.0ms ",
-		"   1s┤ ⣀│ ⣀│             ⡀",
-		" 10ms┤ ⢿│ ⢿│            ⣀⡇",
-		" loss   │  │              ",
-		hourTickRow,
+		"   1s┤                   ⡀",
+		" 10ms┤                  ⣀⡇",
+		" loss                     ",
+		spaces(26),
 	}, []string{noRed(26), noRed(26), noRed(26), noRed(26), noRed(26)})
 }
 
@@ -122,10 +118,10 @@ func TestGoldenPendingSample(t *testing.T) {
 	s.Send(1, sendTime(1), m)
 	assertFrame(t, Frame(testInput(26, 5, m, 2, host("h", s))), []string{
 		"h (10.0.0.1)  last 2.00ms ",
-		"   1s┤  │  │              ",
-		" 10ms┤ ⢀│ ⢀│             ⡀",
-		" loss   │  │              ",
-		hourTickRow,
+		"   1s┤                    ",
+		" 10ms┤                   ⡀",
+		" loss                     ",
+		spaces(26),
 	}, []string{noRed(26), noRed(26), noRed(26), noRed(26), noRed(26)})
 }
 
@@ -138,18 +134,17 @@ func TestGoldenLossInPair(t *testing.T) {
 	addLost(s, 3, m)
 	addLost(s, 4, m)
 	addLost(s, 5, m)
-	// Minute and hour box: all values 2ms (0), 4 of 6 lost.
 	assertFrame(t, Frame(testInput(26, 5, m, 6, host("h", s))), []string{
 		"h (10.0.0.1)  last   lost ",
-		"   1s┤  │  │              ",
-		" 10ms┤ ⢀│ ⢀│           ⢀⡀ ",
-		" loss  ▇│ ▇│           ▌▐█",
-		hourTickRow,
+		"   1s┤                    ",
+		" 10ms┤                 ⢀⡀ ",
+		" loss                  ▌▐█",
+		spaces(26),
 	}, []string{
 		noRed(26),
 		noRed(26),
 		noRed(26),
-		".......R..R............RRR",
+		".......................RRR",
 		noRed(26),
 	})
 }
@@ -160,10 +155,10 @@ func TestGoldenValueBelowMin(t *testing.T) {
 	addOk(s, 0, m, 500*time.Microsecond)
 	assertFrame(t, Frame(testInput(26, 5, m, 1, host("h", s))), []string{
 		"h (10.0.0.1)  last  500µs ",
-		"   1s┤  │  │              ",
-		" 10ms┤ ⢀│ ⢀│             ⡀",
-		" loss   │  │              ",
-		hourTickRow,
+		"   1s┤                    ",
+		" 10ms┤                   ⡀",
+		" loss                     ",
+		spaces(26),
 	}, []string{noRed(26), noRed(26), noRed(26), noRed(26), noRed(26)})
 }
 
@@ -217,15 +212,14 @@ func TestGoldenBoxShapes(t *testing.T) {
 	add(m-2, 2, 20, 20, 20, 200) // Q1 = median = Q3 (3), whiskers 0…6
 	add(m-1, 1, 7, 7, 100, 600)  // median = Q1 (2) < Q3 (5), whiskers 0…7
 	add(m, 1, 7, 100, 100, 600)  // median = Q3 (5) > Q1 (2), whiskers 0…7
-	// Hour 12, all 19 values: Q1 7ms (2), median 20ms (3), Q3 100ms (5), whiskers 0…7.
 	in := testInput(38, 5, m, samplesAfterBoxes, host("h", s))
 	in.FirstMinute = m - 4
 	assertFrame(t, Frame(in), []string{
 		"h (10.0.0.1)  last  600ms  loss   0.00",
-		"   1s┤ ⣧│   ⢀ ⡆ ⣧ ⣣│                  ",
-		" 10ms┤ ⡞│ ⠈   ⡎ ⡝ ⡟│                  ",
-		" loss   │          │                  ",
-		spaces(7) + "╵" + spaces(30),
+		"   1s┤   ⢀ ⡆ ⣧ ⣣│                     ",
+		" 10ms┤ ⠈   ⡎ ⡝ ⡟│                     ",
+		" loss           │                     ",
+		spaces(38),
 	}, []string{noRed(38), noRed(38), noRed(38), noRed(38), noRed(38)})
 }
 
@@ -237,20 +231,19 @@ func TestGoldenBoxesWithoutValues(t *testing.T) {
 	// Minute m-1 has no samples.
 	addLost(s, 2, m) // only losses
 	addLost(s, 3, m)
-	// Hour 12: 2ms (0), 3 of 4 lost.
 	in := testInput(38, 5, m, samplesAfterBoxes, host("h", s))
 	in.FirstMinute = m - 4
 	assertFrame(t, Frame(in), []string{
 		"h (10.0.0.1)  last   lost  loss  75.00",
-		"   1s┤  │          │                  ",
-		" 10ms┤ ⢀│     ⢀    │                  ",
-		" loss  ▇│     ▇   █│                  ",
-		spaces(7) + "╵" + spaces(30),
+		"   1s┤          │                     ",
+		" 10ms┤     ⢀    │                     ",
+		" loss      ▇   █│                     ",
+		spaces(38),
 	}, []string{
 		noRed(38),
 		noRed(38),
 		noRed(38),
-		".......R......R...R...................",
+		"...........R...R......................",
 		noRed(38),
 	})
 }
@@ -265,32 +258,32 @@ func TestGoldenScaleLabels(t *testing.T) {
 	}{
 		{"default bounds", time.Millisecond, 9, []string{
 			"h (10.0.0.1)  last      - ",
-			"   1s┤  │  │              ",
-			"100ms┤  │  │              ",
-			"     │  │  │              ",
-			" 10ms┤  │  │              ",
-			"     │  │  │              ",
-			"  1ms┤  │  │              ",
-			" loss   │  │              ",
-			hourTickRow,
+			"   1s┤                    ",
+			"100ms┤                    ",
+			"     │                    ",
+			" 10ms┤                    ",
+			"     │                    ",
+			"  1ms┤                    ",
+			" loss                     ",
+			spaces(26),
 		}},
 		{"min 100µs", 100 * time.Microsecond, 8, []string{
 			"h (10.0.0.1)  last      - ",
-			"   1s┤  │  │              ",
-			"100ms┤  │  │              ",
-			" 10ms┤  │  │              ",
-			"  1ms┤  │  │              ",
-			"100µs┤  │  │              ",
-			" loss   │  │              ",
-			hourTickRow,
+			"   1s┤                    ",
+			"100ms┤                    ",
+			" 10ms┤                    ",
+			"  1ms┤                    ",
+			"100µs┤                    ",
+			" loss                     ",
+			spaces(26),
 		}},
 		// 100ms and 1s share the top row, 1ms and 10ms share the bottom row.
 		{"two labels on one row", time.Millisecond, 5, []string{
 			"h (10.0.0.1)  last      - ",
-			"   1s┤  │  │              ",
-			" 10ms┤  │  │              ",
-			" loss   │  │              ",
-			hourTickRow,
+			"   1s┤                    ",
+			" 10ms┤                    ",
+			" loss                     ",
+			spaces(26),
 		}},
 	}
 	for _, tc := range tests {

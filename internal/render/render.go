@@ -40,6 +40,7 @@ const (
 	fixedW    = hourX + 2 // the scale label, the axis and the two separators
 	minThird  = 6
 	minGraphH = 2
+	minBoxes  = 2 // a box pane with fewer buckets is hidden
 	emptyCell = ' '
 	dotRows   = 4 // in one Braille cell
 )
@@ -68,7 +69,12 @@ func Frame(in Input) [][]Cell {
 		return cells
 	}
 	p.levels = dotRows * p.graphH
-	paneW := func(count int64) int { return int(min(2*count, int64(2*(third/2)))) }
+	paneW := func(count int64) int {
+		if count < minBoxes {
+			return 0
+		}
+		return int(min(2*count, int64(2*(third/2))))
+	}
 
 	hour := series.HourOf(in.Minute)
 	p.hours = boxPane{
@@ -79,16 +85,15 @@ func Frame(in Input) [][]Cell {
 		lookup:  (*series.Series).HourBox,
 		labeled: func(start time.Time) bool { return start.Hour()%4 == 0 },
 	}
-	minuteX := p.hours.x + p.hours.w + 1
 	p.minutes = boxPane{
-		x:       minuteX,
+		x:       p.hours.next(),
 		w:       paneW(in.Minute - in.FirstMinute + 1),
 		current: in.Minute,
 		seconds: 60,
 		lookup:  (*series.Series).Box,
 		labeled: func(start time.Time) bool { return start.Minute()%10 == 0 },
 	}
-	p.rawX = p.minutes.x + p.minutes.w + 1
+	p.rawX = p.minutes.next()
 	p.rawW = in.Width - p.rawX
 
 	for i, h := range in.Hosts {
@@ -110,6 +115,16 @@ type boxPane struct {
 }
 
 func (b boxPane) slots() int { return (b.w + 1) / 2 }
+
+func (b boxPane) hidden() bool { return b.w == 0 }
+
+// next gives the first column after the pane and its separator.
+func (b boxPane) next() int {
+	if b.hidden() {
+		return b.x
+	}
+	return b.x + b.w + 1
+}
 
 // col gives the screen column of the box of slot k.
 func (b boxPane) col(k int) int { return b.x + b.w - 1 - 2*k }
@@ -138,9 +153,13 @@ func (p *painter) text(row, col int, s string, red bool) {
 func (p *painter) band(top int, h Host) {
 	p.text(top, 0, header(h), false)
 	lossRow := top + p.graphH + 1
-	for row := top + 1; row <= lossRow; row++ {
-		p.cells[row][p.minutes.x-1].Rune = '│'
-		p.cells[row][p.rawX-1].Rune = '│'
+	for _, pane := range []boxPane{p.hours, p.minutes} {
+		if pane.hidden() {
+			continue
+		}
+		for row := top + 1; row <= lossRow; row++ {
+			p.cells[row][pane.x+pane.w].Rune = '│'
+		}
 	}
 	p.text(lossRow, 0, fmt.Sprintf("%*s", labelW, "loss"), false)
 	p.scaleLabels(top)

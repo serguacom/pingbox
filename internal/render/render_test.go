@@ -242,26 +242,29 @@ func TestHeaderCutAtNarrowWidth(t *testing.T) {
 
 func TestLayout(t *testing.T) {
 	// The session starts at the beginning of an hour: 60 minutes are one hour.
+	// A box pane with fewer than 2 buckets has width 0 and no separator.
 	tests := []struct {
 		w                    int
 		minuteCount          int64
 		hourW, minuteW, rawW int
 	}{
-		{26, 1, 2, 2, 14},
-		{26, 3, 2, 6, 10},
-		{26, 4, 2, 6, 10},
+		{26, 1, 0, 0, 20},
+		{26, 2, 0, 4, 15},
+		{26, 3, 0, 6, 13},
+		{26, 4, 0, 6, 13},
+		{26, 60, 0, 6, 13},
 		{26, 120, 4, 6, 8},
 		{26, 180, 6, 6, 6},
-		{31, 1, 2, 2, 19},
+		{31, 1, 0, 0, 25},
 		{31, 240, 6, 6, 11},
-		{200, 1, 2, 2, 188},
-		{200, 31, 2, 62, 128},
-		{200, 32, 2, 64, 126},
-		{200, 33, 2, 64, 126},
+		{200, 1, 0, 0, 194},
+		{200, 31, 0, 62, 131},
+		{200, 32, 0, 64, 129},
+		{200, 33, 0, 64, 129},
 		{200, 12 * 60, 24, 64, 104},
 		{200, 32 * 60, 64, 64, 64},
 		{200, 33 * 60, 64, 64, 64},
-		{201, 1, 2, 2, 189},
+		{201, 1, 0, 0, 195},
 		{201, 32 * 60, 64, 64, 65},
 	}
 	for _, tc := range tests {
@@ -276,10 +279,18 @@ func TestLayout(t *testing.T) {
 					seps = append(seps, col)
 				}
 			}
-			if len(seps) != 2 {
-				t.Fatalf("loss row has separators in columns %v, want two", seps)
+			// Only the hour pane can be hidden alone: 2 hours span at least 2 minutes.
+			var got [3]int
+			switch len(seps) {
+			case 0:
+				got = [3]int{0, 0, tc.w - hourX}
+			case 1:
+				got = [3]int{0, seps[0] - hourX, tc.w - seps[0] - 1}
+			case 2:
+				got = [3]int{seps[0] - hourX, seps[1] - seps[0] - 1, tc.w - seps[1] - 1}
+			default:
+				t.Fatalf("loss row has separators in columns %v, want at most two", seps)
 			}
-			got := [3]int{seps[0] - hourX, seps[1] - seps[0] - 1, tc.w - seps[1] - 1}
 			if want := [3]int{tc.hourW, tc.minuteW, tc.rawW}; got != want {
 				t.Fatalf("hour, minute, raw pane widths = %v, want %v", got, want)
 			}
@@ -297,18 +308,19 @@ func TestTimeLabels(t *testing.T) {
 		zone      *time.Location
 		want      string
 	}{
-		// At 38 columns the hour pane is columns 6–7 and the minute pane is columns 9–18.
+		// At 38 columns with one hour the hour pane is hidden and the minute pane is columns 6–15.
 		{"tick with its text", 38, utcMinute(13, 13), 1, time.UTC,
-			spaces(12) + "╵13:10" + spaces(20)},
+			spaces(9) + "╵13:10" + spaces(23)},
 		{"tick with no text, the text does not fit", 38, utcMinute(13, 12), 1, time.UTC,
-			spaces(14) + "╵" + spaces(23)},
+			spaces(11) + "╵" + spaces(26)},
 		{"newest minute slot with a tick only", 38, utcMinute(13, 10), 1, time.UTC,
-			spaces(18) + "╵" + spaces(19)},
-		{"hour tick with no text", 38, utcMinute(12, 18), 1, time.UTC,
-			spaces(7) + "╵" + spaces(30)},
+			spaces(15) + "╵" + spaces(22)},
 		// 12:18 UTC is 18:03 at +05:45, and hour 12 UTC starts at 17:45 there.
 		{"minute label at a 45-minute offset", 38, utcMinute(12, 18), 1, plus0545,
-			spaces(12) + "╵18:00" + spaces(20)},
+			spaces(9) + "╵18:00" + spaces(23)},
+		// With two hours the hour pane is columns 6–9.
+		{"hour tick with no text", 38, utcMinute(12, 18), 2, time.UTC,
+			spaces(9) + "╵" + spaces(28)},
 		// At 80 columns with the hour pane at the cap: hour pane 6–29 (hours 2–13), minute pane 31–54.
 		{"hour labels at hours divisible by 4", 80, utcMinute(13, 5), 20, time.UTC,
 			spaces(11) + "╵04:00  ╵08:00  ╵" + spaces(16) + "╵13:00" + spaces(30)},
@@ -362,10 +374,10 @@ func stabilitySeries(count int64, newest int64) *series.Series {
 func TestStability(t *testing.T) {
 	const (
 		w, h    = 47, 7 // third = 13, G = 4, one hour, the minute pane at the cap of 6 slots
-		minuteX = 9
+		minuteX = hourX // the hour pane is hidden
 		minuteW = 12
-		rawX    = 22
-		rawW    = 25
+		rawX    = 19
+		rawW    = 28
 		S       = 180
 	)
 	minute := utcMinute(12, 5)
@@ -448,8 +460,8 @@ func TestMinuteSlotsDoNotDependOnPaneWidth(t *testing.T) {
 		w, h        = 80, 5 // third = 24, the cap is 12 slots
 		labelRow    = 4
 		narrowSlots = 6
-		narrowLastX = 20 // the minute pane is columns 9–20 with 6 slots, 9–32 with 12 slots
-		wideLastX   = 32
+		narrowLastX = 17 // the minute pane is columns 6–17 with 6 slots, 6–29 with 12 slots
+		wideLastX   = 29
 	)
 	minute := utcMinute(12, 13)
 	s := stabilitySeries(40*24, minute)
@@ -491,7 +503,8 @@ func TestHourPaneMovesOnlyWithTheHour(t *testing.T) {
 		return Frame(in)
 	}
 	last := frame(utcMinute(13, 59))
-	for _, m := range []int64{first, utcMinute(10, 59), utcMinute(11, 0), utcMinute(12, 30), utcMinute(13, 59)} {
+	// The hour pane is hidden before 11:00.
+	for _, m := range []int64{utcMinute(11, 0), utcMinute(12, 30), utcMinute(13, 59)} {
 		got := frame(m)
 		for hour := first / 60; hour <= m/60; hour++ {
 			col := hourX + 2*int(hour-first/60) + 1
@@ -538,15 +551,12 @@ func TestRawPaneWiderThanSampleRing(t *testing.T) {
 	in := testInput(width, height, minute, samples, host("a", s))
 	cells := Frame(in)
 
-	const rawX = 12 // one hour and one minute
+	const rawX = hourX // both box panes are hidden
 	const rawW = width - rawX
 	newestPair := int64(samples-1) / 2
 	oldestRingPair := int64(samples-4096) / 2
 	if 2*rawW <= 4096 || int64(samples) <= 4096 {
 		t.Fatalf("test does not make the pane wider than the ring: rawW %d", rawW)
-	}
-	if cells[lossRow][rawX-1].Rune != '│' {
-		t.Fatalf("no separator in column %d", rawX-1)
 	}
 	for c := range rawW {
 		pair := newestPair - int64(rawW-1-c)
