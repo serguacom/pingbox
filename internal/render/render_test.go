@@ -43,7 +43,7 @@ func host(name string, s *series.Series) Host {
 func testInput(w, h int, minute, samples int64, hosts ...Host) Input {
 	return Input{
 		Hosts: hosts, Width: w, Height: h, Minute: minute, FirstMinute: minute, Samples: samples,
-		Min: time.Millisecond, Max: timeout, Zone: time.UTC,
+		Interval: time.Hour, Min: time.Millisecond, Max: timeout, Zone: time.UTC,
 	}
 }
 
@@ -184,7 +184,7 @@ func TestHeader(t *testing.T) {
 
 	failure := series.New(timeout)
 	addOk(failure, 0, 1, ms(1.5))
-	failure.SendFailure(1, 1, "network is unreachable")
+	failure.SendFailure(1, sendTime(1), 1, "network is unreachable")
 
 	tests := []struct {
 		name    string
@@ -332,6 +332,44 @@ func TestTimeLabels(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			in := testInput(tc.width, 5, tc.minute, 0, host("h", series.New(timeout)))
 			in.FirstMinute = 60 * (series.HourOf(tc.minute) - (tc.hourCount - 1))
+			in.Zone = tc.zone
+			if got := rowText(Frame(in)[4]); got != tc.want {
+				t.Fatalf("\n got %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSecondLabels(t *testing.T) {
+	plus0545 := time.FixedZone("+0545", 5*3600+45*60)
+	noon := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name      string
+		interval  time.Duration
+		firstSend time.Time
+		zone      *time.Location
+		want      string
+	}{
+		// At 38 columns in the first minute the raw pane is columns 6–37, one column for each pair.
+		{"ticks with their text", 200 * time.Millisecond, noon.Add(time.Second), time.UTC,
+			spaces(16) + "╵12:00:05" + spaces(4) + "╵12:00:10"},
+		{"tick with no text, the text does not fit", 200 * time.Millisecond, noon.Add(ms(600)), time.UTC,
+			spaces(17) + "╵12:00:05" + spaces(4) + "╵" + spaces(7)},
+		// 12:00 UTC is 17:45 at +05:45. The 30-minute steps start at :00 and :30 there.
+		{"step at a 45-minute offset", time.Minute, noon, plus0545,
+			spaces(14) + "╵18:00:00" + spaces(6) + "╵18:30:00"},
+		{"interval too long for the largest step", 4 * time.Minute, noon, time.UTC, spaces(38)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			const samples = 64
+			m := utcMinute(12, 0)
+			s := series.New(timeout)
+			for n := range int64(samples) {
+				s.Send(n, tc.firstSend.Add(time.Duration(n)*tc.interval), m)
+			}
+			in := testInput(38, 5, m, samples, host("h", s))
+			in.Interval = tc.interval
 			in.Zone = tc.zone
 			if got := rowText(Frame(in)[4]); got != tc.want {
 				t.Fatalf("\n got %q\nwant %q", got, tc.want)

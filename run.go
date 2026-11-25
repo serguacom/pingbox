@@ -76,6 +76,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	defer screen.Fini() // restores the terminal on a panic; a second Fini does nothing
 	l := &loop{
 		hosts:     hosts,
+		interval:  cfg.interval,
 		min:       cfg.min,
 		timeout:   cfg.timeout,
 		zone:      time.Local,
@@ -84,7 +85,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		startTick: prober.StartTick,
 		send:      prober.Send,
 	}
-	err = l.run(cfg.interval, prober.Replies(), prober.Err(), screen.EventQ(), signals)
+	err = l.run(prober.Replies(), prober.Err(), screen.EventQ(), signals)
 	screen.Fini()
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "pingbox: %v\n", err)

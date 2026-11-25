@@ -170,9 +170,9 @@ func TestReplyForSampleOutOfRingIsIgnored(t *testing.T) {
 
 func TestSendFailureIsLostAndLast(t *testing.T) {
 	s := series.New(timeout)
-	s.SendFailure(0, 3, "no route to host")
+	s.SendFailure(0, t0, 3, "no route to host")
 	got, ok := s.Sample(0)
-	if !ok || got.State != series.Lost {
+	if !ok || got.State != series.Lost || !got.SendTime.Equal(t0) {
 		t.Fatalf("sample: %+v", got)
 	}
 	last, ok := s.Last()
@@ -261,7 +261,7 @@ func TestDecisionAfterMinuteLeftRangeChangesNoBox(t *testing.T) {
 
 func TestMinuteWithOnlyLossesHasCountsWithoutValues(t *testing.T) {
 	s := series.New(timeout)
-	s.SendFailure(0, 1, "x")
+	s.SendFailure(0, t0, 1, "x")
 	b, ok := s.Box(1)
 	if !ok || b.Lost != 1 || b.Ok != 0 {
 		t.Fatalf("box: %+v", b)
@@ -358,7 +358,7 @@ func TestDecisionAfterMinuteLeftRangeChangesHourBox(t *testing.T) {
 
 func TestHourWithOnlyLossesHasCountsWithoutValues(t *testing.T) {
 	s := series.New(timeout)
-	s.SendFailure(0, 60, "x")
+	s.SendFailure(0, t0, 60, "x")
 	b, ok := s.HourBox(1)
 	if !ok || b.Lost != 1 || b.Ok != 0 || b.Max != 0 {
 		t.Fatalf("box: %+v", b)

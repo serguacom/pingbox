@@ -54,6 +54,7 @@ func newTestLoop(clock *testClock, rec *recorder, hostCount int) *loop {
 	}
 	return &loop{
 		hosts:     hosts,
+		interval:  time.Hour,
 		min:       time.Millisecond,
 		timeout:   time.Second,
 		zone:      time.UTC,
@@ -77,7 +78,7 @@ func TestTickAppliesWaitingReplyAfterStall(t *testing.T) {
 	l.tick(replies)
 
 	got, _ := l.hosts[0].Series.Sample(0)
-	want := series.Sample{State: series.Ok, RTT: 5 * time.Millisecond}
+	want := series.Sample{State: series.Ok, RTT: 5 * time.Millisecond, SendTime: t0}
 	if got != want {
 		t.Errorf("sample 0 = %+v, want %+v", got, want)
 	}
@@ -97,7 +98,8 @@ func TestTickRendersFrameBeforeSend(t *testing.T) {
 		t.Errorf("log = %q, want %q", rec.log, want)
 	}
 	in := rec.frames[0]
-	if len(in.Hosts) != 2 || in.Min != time.Millisecond || in.Max != time.Second || in.Zone != time.UTC {
+	if len(in.Hosts) != 2 || in.Min != time.Millisecond || in.Max != time.Second || in.Zone != time.UTC ||
+		in.Interval != time.Hour {
 		t.Errorf("frame input = %+v", in)
 	}
 }
@@ -177,7 +179,7 @@ func TestRunExitDecidesSamplesPastTimeout(t *testing.T) {
 			events := make(chan tcell.Event, 1)
 			signals := make(chan os.Signal, 1)
 			exit(events, signals)
-			if err := l.run(time.Hour, replies, nil, events, signals); err != nil {
+			if err := l.run(replies, nil, events, signals); err != nil {
 				t.Fatalf("run = %v, want nil", err)
 			}
 
@@ -198,10 +200,10 @@ func TestRunExitDecidesSamplesPastTimeout(t *testing.T) {
 	}
 }
 
-// runAsync uses an interval that does not fire during a test, so each frame after the first comes from an event.
+// The test loop has an interval that does not fire during a test, so each frame after the first comes from an event.
 func runAsync(l *loop, readErr <-chan error, events <-chan tcell.Event, signals <-chan os.Signal) <-chan error {
 	done := make(chan error, 1)
-	go func() { done <- l.run(time.Hour, noReplies(), readErr, events, signals) }()
+	go func() { done <- l.run(noReplies(), readErr, events, signals) }()
 	return done
 }
 
@@ -281,7 +283,7 @@ func TestRunSocketReadErrorIsWrapped(t *testing.T) {
 	readErr := make(chan error, 1)
 	readErr <- inner
 	l := newTestLoop(&testClock{t: t0}, &recorder{}, 1)
-	err := l.run(time.Hour, noReplies(), readErr, nil, nil)
+	err := l.run(noReplies(), readErr, nil, nil)
 	if !errors.Is(err, inner) || err.Error() != "read from socket: connection reset" {
 		t.Errorf("run = %v, want %q that wraps %v", err, "read from socket: connection reset", inner)
 	}

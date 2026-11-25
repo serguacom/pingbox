@@ -26,9 +26,10 @@ type Host struct {
 type Input struct {
 	Hosts         []Host // one or more
 	Width, Height int
-	Minute        int64 // the current minute number
-	FirstMinute   int64 // the minute of the first tick; not more than Minute
-	Samples       int64 // the sample count S
+	Minute        int64         // the current minute number
+	FirstMinute   int64         // the minute of the first tick; not more than Minute
+	Samples       int64         // the sample count S
+	Interval      time.Duration // between ticks; sets the step of the raw-pane labels
 	Min, Max      time.Duration
 	Zone          *time.Location // for the time labels
 }
@@ -44,6 +45,13 @@ const (
 	emptyCell = ' '
 	dotRows   = 4 // in one Braille cell
 )
+
+// The raw pane uses the smallest step that keeps its labels apart.
+var secondSteps = []time.Duration{
+	time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second, 15 * time.Second, 30 * time.Second,
+	time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 15 * time.Minute, 30 * time.Minute,
+	time.Hour,
+}
 
 // Braille dot bits for dot rows 0 (bottom) to 3 (top).
 var (
@@ -102,6 +110,7 @@ func Frame(in Input) [][]Cell {
 	labelRow := len(in.Hosts) * bandH
 	p.timeLabels(labelRow, p.hours)
 	p.timeLabels(labelRow, p.minutes)
+	p.secondLabels(labelRow)
 	return cells
 }
 
@@ -275,7 +284,6 @@ func (p *painter) box(top, col int, b series.Box) {
 }
 
 func (p *painter) timeLabels(row int, pane boxPane) {
-	const textLen = len("15:04")
 	end := pane.x + pane.w
 	// Oldest slot first, so that the tick of a newer slot replaces the text of an older one.
 	for k := pane.slots() - 1; k >= 0; k-- {
@@ -283,11 +291,57 @@ func (p *painter) timeLabels(row int, pane boxPane) {
 		if !pane.labeled(start) {
 			continue
 		}
-		col := pane.col(k)
-		p.cells[row][col].Rune = '╵'
-		if col+textLen < end {
-			p.text(row, col+1, start.Format("15:04"), false)
+		p.label(row, pane.col(k), end, start.Format("15:04"))
+	}
+}
+
+// secondLabels labels each raw-pane column whose first sample is the first one at or after a
+// step boundary. The send times of the first host give the sample times.
+func (p *painter) secondLabels(row int) {
+	const format = "15:04:05"
+	step, ok := secondStep(p.in.Interval, len(format)+2)
+	if !ok || p.in.Samples == 0 {
+		return
+	}
+	s := p.in.Hosts[0].Series
+	newest := (p.in.Samples - 1) / 2
+	for c := range p.rawW {
+		pair := newest - int64(p.rawW-1-c)
+		first, ok := s.Sample(2 * pair)
+		prev, prevOK := s.Sample(2*pair - 2)
+		if !ok || !prevOK {
+			continue
 		}
+		start := wallStepStart(first.SendTime, step, p.in.Zone)
+		if start.Equal(wallStepStart(prev.SendTime, step, p.in.Zone)) {
+			continue
+		}
+		p.label(row, p.rawX+c, p.in.Width, start.Format(format))
+	}
+}
+
+// secondStep returns false when no step is gap columns or more of two samples each.
+func secondStep(interval time.Duration, gap int) (time.Duration, bool) {
+	for _, step := range secondSteps {
+		if step >= time.Duration(2*gap)*interval {
+			return step, true
+		}
+	}
+	return 0, false
+}
+
+// wallStepStart gives the start of the step that holds t on the wall clock of the zone.
+func wallStepStart(t time.Time, step time.Duration, zone *time.Location) time.Time {
+	_, offset := t.In(zone).Zone()
+	wall := t.Unix() + int64(offset)
+	return time.Unix(wall-wall%int64(step/time.Second)-int64(offset), 0).In(zone)
+}
+
+// label draws a tick and, when it fits before column end, the text right of the tick.
+func (p *painter) label(row, col, end int, text string) {
+	p.cells[row][col].Rune = '╵'
+	if col+len(text) < end {
+		p.text(row, col+1, text, false)
 	}
 }
 

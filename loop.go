@@ -15,6 +15,7 @@ import (
 // loop owns all series and the minute. Only one goroutine uses it.
 type loop struct {
 	hosts        []render.Host
+	interval     time.Duration
 	min, timeout time.Duration
 	zone         *time.Location
 
@@ -30,9 +31,9 @@ type loop struct {
 
 // run returns nil on a quit key or a signal, and the error on a socket or terminal read error.
 // Before it returns nil, it makes the samples that are past the timeout lost, for the summary.
-func (l *loop) run(interval time.Duration, replies <-chan probe.Reply, readErr <-chan error,
-	events <-chan tcell.Event, signals <-chan os.Signal) error {
-	ticker := time.NewTicker(interval)
+func (l *loop) run(replies <-chan probe.Reply, readErr <-chan error, events <-chan tcell.Event,
+	signals <-chan os.Signal) error {
+	ticker := time.NewTicker(l.interval)
 	defer ticker.Stop()
 	l.tick(replies)
 	for {
@@ -73,7 +74,7 @@ func (l *loop) tick(replies <-chan probe.Reply) {
 	for i, h := range l.hosts {
 		sendTime := l.now()
 		if err := l.send(i, n); err != nil {
-			h.Series.SendFailure(n, l.minute, innermost(err).Error())
+			h.Series.SendFailure(n, sendTime, l.minute, innermost(err).Error())
 		} else {
 			h.Series.Send(n, sendTime, l.minute)
 		}
@@ -110,6 +111,7 @@ func (l *loop) frame() {
 		Minute:      l.minute,
 		FirstMinute: l.firstMinute,
 		Samples:     l.samples,
+		Interval:    l.interval,
 		Min:         l.min,
 		Max:         l.timeout,
 		Zone:        l.zone,

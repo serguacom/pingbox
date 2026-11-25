@@ -16,7 +16,7 @@ func TestWriteSummary(t *testing.T) {
 		withOk.Send(int64(n), t0, 0)
 		withOk.Reply(int64(n), t0.Add(rtt))
 	}
-	withOk.SendFailure(3, 0, "no route to host")
+	withOk.SendFailure(3, t0, 0, "no route to host")
 	withOk.Send(4, t0, 0) // pending, not counted
 
 	onlyLost := series.New(time.Second)

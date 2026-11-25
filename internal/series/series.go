@@ -24,8 +24,9 @@ const (
 
 // Sample is a read-only view of one sample in the ring.
 type Sample struct {
-	State State
-	RTT   time.Duration // only for Ok
+	State    State
+	RTT      time.Duration // only for Ok
+	SendTime time.Time
 }
 
 // Box holds the counts of one minute or hour and, when Ok > 0, the values of its ok RTTs.
@@ -120,9 +121,9 @@ func (s *Series) trackPending(minute int64) {
 }
 
 // SendFailure adds sample n as lost and makes it Last when it has the highest decided index.
-func (s *Series) SendFailure(n int64, minute int64, errText string) {
+func (s *Series) SendFailure(n int64, sendTime time.Time, minute int64, errText string) {
 	s.advance(minute)
-	s.ring[ringIndex(n)] = slot{used: true, n: n, state: Lost, minute: minute}
+	s.ring[ringIndex(n)] = slot{used: true, n: n, state: Lost, minute: minute, sendTime: sendTime}
 	s.trackPending(minute)
 	s.countLost(minute)
 	s.setLast(n, Last{Kind: LastSendFailure, Err: errText})
@@ -162,7 +163,7 @@ func (s *Series) Sample(n int64) (Sample, bool) {
 	if sl == nil {
 		return Sample{}, false
 	}
-	return Sample{State: sl.state, RTT: sl.rtt}, true
+	return Sample{State: sl.state, RTT: sl.rtt, SendTime: sl.sendTime}, true
 }
 
 // Box returns false when the minute has no decided sample or left the kept range.
