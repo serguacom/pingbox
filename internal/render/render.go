@@ -32,18 +32,31 @@ type Input struct {
 	Interval      time.Duration // between ticks; sets the step of the raw-pane labels
 	Min, Max      time.Duration
 	Zone          *time.Location // for the time labels
+	View          View
+	Anchor        int64 // the bucket in slot 0 of the history pane; not used in the live view
 }
 
+// View selects the live panes or one history pane of hour boxes or minute boxes.
+type View int
+
 const (
-	labelW    = 5 // columns 0–4
-	axisX     = labelW
-	hourX     = axisX + 1
-	fixedW    = hourX + 2 // the scale label, the axis and the two separators
-	minThird  = 6
-	minGraphH = 2
-	minBoxes  = 2 // a box pane with fewer buckets is hidden
-	emptyCell = ' '
-	dotRows   = 4 // in one Braille cell
+	Live View = iota
+	Hours
+	Minutes
+)
+
+const (
+	labelW     = 5 // columns 0–4
+	axisX      = labelW
+	hourX      = axisX + 1
+	fixedW     = hourX + 2 // the scale label, the axis and the two separators
+	minThird   = 6
+	minGraphH  = 2
+	minBoxes   = 2 // a live box pane with fewer buckets is hidden
+	emptyCell  = ' '
+	dotRows    = 4 // in one Braille cell
+	timeLayout = "15:04"
+	dateLayout = "02.01"
 )
 
 // The raw pane uses the smallest step that keeps its labels apart.
@@ -77,53 +90,98 @@ func Frame(in Input) [][]Cell {
 		return cells
 	}
 	p.levels = dotRows * p.graphH
+	if in.View == Live {
+		p.liveLayout(third)
+	} else {
+		p.panes = []boxPane{historyPane(in)}
+	}
+
+	for i, h := range in.Hosts {
+		p.band(i*bandH, h)
+	}
+	labelRow := len(in.Hosts) * bandH
+	for _, pane := range p.panes {
+		p.timeLabels(labelRow, pane)
+	}
+	if in.View == Live {
+		p.secondLabels(labelRow)
+	} else {
+		p.cornerDate(labelRow)
+	}
+	return cells
+}
+
+func (p *painter) liveLayout(third int) {
 	paneW := func(count int64) int {
 		if count < minBoxes {
 			return 0
 		}
 		return int(min(2*count, int64(2*(third/2))))
 	}
-
-	hour := series.HourOf(in.Minute)
-	p.hours = boxPane{
-		x:       hourX,
-		w:       paneW(hour - series.HourOf(in.FirstMinute) + 1),
-		current: hour,
-		seconds: int64(time.Hour / time.Second),
-		lookup:  (*series.Series).HourBox,
-		labeled: func(start time.Time) bool { return start.Hour()%4 == 0 },
-	}
-	p.minutes = boxPane{
-		x:       p.hours.next(),
-		w:       paneW(in.Minute - in.FirstMinute + 1),
-		current: in.Minute,
-		seconds: 60,
-		lookup:  (*series.Series).Box,
-		labeled: func(start time.Time) bool { return start.Minute()%10 == 0 },
-	}
-	p.rawX = p.minutes.next()
-	p.rawW = in.Width - p.rawX
-
-	for i, h := range in.Hosts {
-		p.band(i*bandH, h)
-	}
-	labelRow := len(in.Hosts) * bandH
-	p.timeLabels(labelRow, p.hours)
-	p.timeLabels(labelRow, p.minutes)
-	p.secondLabels(labelRow)
-	return cells
+	hour := series.HourOf(p.in.Minute)
+	hours := hourPane(hourX, paneW(hour-series.HourOf(p.in.FirstMinute)+1), hour)
+	minutes := minutePane(hours.next(), paneW(p.in.Minute-p.in.FirstMinute+1), p.in.Minute)
+	p.panes = []boxPane{hours, minutes}
+	p.rawX = minutes.next()
+	p.rawW = p.in.Width - p.rawX
 }
 
-// boxPane is the hour pane or the minute pane. Slot k shows bucket current−k.
+// HistorySlots gives the number of slots in a history pane.
+func HistorySlots(width int) int { return historyPane(Input{Width: width, View: Hours}).slots() }
+
+// historyPane spans from column hourX to the last column.
+func historyPane(in Input) boxPane {
+	if in.View == Minutes {
+		return minutePane(hourX, in.Width-hourX, in.Anchor)
+	}
+	return hourPane(hourX, in.Width-hourX, in.Anchor)
+}
+
+func hourPane(x, w int, current int64) boxPane {
+	return boxPane{x: x, w: w, current: current, seconds: int64(time.Hour / time.Second),
+		lookup: (*series.Series).HourBox, label: hourLabel}
+}
+
+func minutePane(x, w int, current int64) boxPane {
+	return boxPane{x: x, w: w, current: current, seconds: 60,
+		lookup: (*series.Series).Box, label: minuteLabel}
+}
+
+func hourLabel(start time.Time) string {
+	switch {
+	case start.Hour() == 0:
+		return start.Format(dateLayout)
+	case start.Hour()%4 == 0:
+		return start.Format(timeLayout)
+	}
+	return ""
+}
+
+func minuteLabel(start time.Time) string {
+	switch {
+	case start.Hour() == 0 && start.Minute() == 0:
+		return start.Format(dateLayout)
+	case start.Minute()%10 == 0:
+		return start.Format(timeLayout)
+	}
+	return ""
+}
+
+// boxPane is a box pane of the live view or the history pane. Slot k shows bucket current−k.
 type boxPane struct {
 	x, w    int
 	current int64
 	seconds int64 // the length of one bucket
 	lookup  func(*series.Series, int64) (series.Box, bool)
-	labeled func(start time.Time) bool
+	label   func(start time.Time) string // "" for a slot with no label
 }
 
 func (b boxPane) slots() int { return (b.w + 1) / 2 }
+
+// start gives the start of the bucket of slot k.
+func (b boxPane) start(k int, zone *time.Location) time.Time {
+	return time.Unix((b.current-int64(k))*b.seconds, 0).In(zone)
+}
 
 func (b boxPane) hidden() bool { return b.w == 0 }
 
@@ -142,8 +200,8 @@ type painter struct {
 	in             Input
 	cells          [][]Cell
 	graphH, levels int
-	hours, minutes boxPane
-	rawX, rawW     int
+	panes          []boxPane
+	rawX, rawW     int // live view only
 }
 
 func (p *painter) text(row, col int, s string, red bool) {
@@ -162,19 +220,26 @@ func (p *painter) text(row, col int, s string, red bool) {
 func (p *painter) band(top int, h Host) {
 	p.text(top, 0, header(h), false)
 	lossRow := top + p.graphH + 1
-	for _, pane := range []boxPane{p.hours, p.minutes} {
+	p.text(lossRow, 0, fmt.Sprintf("%*s", labelW, "loss"), false)
+	p.scaleLabels(top)
+	for _, pane := range p.panes {
+		p.boxes(top, h.Series, pane)
+	}
+	if p.in.View == Live {
+		p.separators(top+1, lossRow)
+		p.rawPane(top, h.Series)
+	}
+}
+
+func (p *painter) separators(firstRow, lastRow int) {
+	for _, pane := range p.panes {
 		if pane.hidden() {
 			continue
 		}
-		for row := top + 1; row <= lossRow; row++ {
+		for row := firstRow; row <= lastRow; row++ {
 			p.cells[row][pane.x+pane.w].Rune = '│'
 		}
 	}
-	p.text(lossRow, 0, fmt.Sprintf("%*s", labelW, "loss"), false)
-	p.scaleLabels(top)
-	p.boxes(top, h.Series, p.hours)
-	p.boxes(top, h.Series, p.minutes)
-	p.rawPane(top, h.Series)
 }
 
 func (p *painter) level(v time.Duration) int { return level(v, p.in.Min, p.in.Max, p.levels) }
@@ -285,11 +350,9 @@ func (p *painter) timeLabels(row int, pane boxPane) {
 	end := pane.x + pane.w
 	// Oldest slot first, so that the tick of a newer slot replaces the text of an older one.
 	for k := pane.slots() - 1; k >= 0; k-- {
-		start := time.Unix((pane.current-int64(k))*pane.seconds, 0).In(p.in.Zone)
-		if !pane.labeled(start) {
-			continue
+		if text := pane.label(pane.start(k, p.in.Zone)); text != "" {
+			p.label(row, pane.col(k), end, text)
 		}
-		p.label(row, pane.col(k), end, start.Format("15:04"))
 	}
 }
 
@@ -333,6 +396,12 @@ func wallStepStart(t time.Time, step time.Duration, zone *time.Location) time.Ti
 	_, offset := t.In(zone).Zone()
 	wall := t.Unix() + int64(offset)
 	return time.Unix(wall-wall%int64(step/time.Second)-int64(offset), 0).In(zone)
+}
+
+// cornerDate shows the date of the oldest slot of the history pane in columns 0–4.
+func (p *painter) cornerDate(row int) {
+	pane := p.panes[0]
+	p.text(row, 0, pane.start(pane.slots()-1, p.in.Zone).Format(dateLayout), false)
 }
 
 // label draws a tick and, when it fits before column end, the text right of the tick.

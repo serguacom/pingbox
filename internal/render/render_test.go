@@ -328,6 +328,13 @@ func TestTimeLabels(t *testing.T) {
 		// Hours 3, 7 and 11 UTC start at 08:45, 12:45 and 16:45 at +05:45. 13:05 UTC is 18:50 there.
 		{"hour labels at a 45-minute offset", 80, utcMinute(13, 5), 20, plus0545,
 			spaces(9) + "╵08:45  ╵12:45  ╵" + spaces(8) + "╵18:40" + spaces(14) + "╵" + spaces(25)},
+		// utcMinute(24+hh, mm) is hh:mm on 25.11.
+		{"hour slot at midnight shows the date", 80, utcMinute(24+5, 5), 20, time.UTC,
+			spaces(11) + "╵20:00  ╵25.11  ╵" + spaces(16) + "╵05:00" + spaces(30)},
+		{"minute slot at 00:00 shows the date", 38, utcMinute(24+0, 3), 1, time.UTC,
+			spaces(7) + "╵25.11" + spaces(25)},
+		{"minute slot at 00:10 keeps the time", 38, utcMinute(24+0, 13), 1, time.UTC,
+			spaces(9) + "╵00:10" + spaces(23)},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -380,7 +387,7 @@ func TestSecondLabels(t *testing.T) {
 }
 
 // On 2026-03-29 at 01:00 UTC, Antarctica/Troll changes from +00 to +02. Hours 0 and 2 UTC are
-// 00:00 and 04:00 there, two slots apart, so the text of 00:00 overlaps the tick of 04:00.
+// 00:00 and 04:00 there, two slots apart, so the tick of 04:00 cuts the date of 00:00.
 func TestTimeLabelsAtZoneOffsetChange(t *testing.T) {
 	troll, err := time.LoadLocation("Antarctica/Troll")
 	if err != nil {
@@ -390,7 +397,7 @@ func TestTimeLabelsAtZoneOffsetChange(t *testing.T) {
 	in := testInput(80, 5, minute, 0, host("h", series.New(timeout)))
 	in.FirstMinute = minute - 19*60
 	in.Zone = troll
-	want := spaces(9) + "╵20:00  ╵00:╵04:00  ╵" + spaces(14) + "╵08:00" + spaces(30)
+	want := spaces(9) + "╵20:00  ╵29.╵04:00  ╵" + spaces(14) + "╵08:00" + spaces(30)
 	if got := rowText(Frame(in)[4]); got != want {
 		t.Fatalf("\n got %q\nwant %q", got, want)
 	}
@@ -617,5 +624,219 @@ func TestRawPaneWiderThanSampleRing(t *testing.T) {
 		if got := cells[row][lastCol]; got != (Cell{Rune: emptyCell}) {
 			t.Errorf("pending pair: row %d has %q, want empty", row, got.Rune)
 		}
+	}
+}
+
+func TestLiveTimeLabelRowHasNoCornerDate(t *testing.T) {
+	minute := utcMinute(24+5, 5)
+	in := testInput(80, 5, minute, 0, host("h", series.New(timeout)))
+	in.FirstMinute = utcMinute(12, 0)
+	in.Anchor = minute
+	row := Frame(in)[4]
+	for col := range hourX {
+		if row[col].Rune != emptyCell {
+			t.Errorf("column %d is %q, want blank", col, row[col].Rune)
+		}
+	}
+}
+
+func TestHistorySlots(t *testing.T) {
+	tests := []struct{ w, slots, leftmostX int }{
+		{26, 10, 7},
+		{27, 11, 6},
+		{120, 57, 7},
+		{200, 97, 7},
+	}
+	for _, tc := range tests {
+		t.Run(fmt.Sprintf("W=%d", tc.w), func(t *testing.T) {
+			if got := HistorySlots(tc.w); got != tc.slots {
+				t.Fatalf("HistorySlots(%d) = %d, want %d", tc.w, got, tc.slots)
+			}
+			const anchor, bottomGraphRow = 100000, 2
+			s := series.New(timeout)
+			addOk(s, 0, anchor-int64(tc.slots-1), ms(2)) // level 0
+			frame := Frame(historyInput(tc.w, 5, Minutes, anchor, host("h", s)))
+			for i, row := range frame {
+				if len(row) != tc.w {
+					t.Fatalf("row %d has %d columns, want %d", i, len(row), tc.w)
+				}
+			}
+			for col := hourX; col < tc.w; col++ {
+				want := emptyCell
+				if col == tc.leftmostX {
+					want = '⢀'
+				}
+				if got := frame[bottomGraphRow][col].Rune; got != want {
+					t.Errorf("column %d is %q, want %q", col, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestHistoryAnchorInThePast(t *testing.T) {
+	anchor := series.HourOf(utcMinute(12, 0))
+	s := series.New(timeout)
+	for n, hour := range []int64{anchor - 3, anchor - 2, anchor - 1, anchor, anchor + 1, anchor + 2} {
+		addLost(s, int64(n), 60*hour)
+	}
+	got := rowText(Frame(historyInput(26, 5, Hours, anchor, host("h", s)))[3])
+	if want := " loss" + spaces(14) + "█ █ █ █"; got != want {
+		t.Fatalf("\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestHistoryPaneWithOneBucket(t *testing.T) {
+	s := series.New(timeout)
+	addOk(s, 0, utcMinute(13, 10), ms(2)) // level 0
+	frame := Frame(historyInput(26, 5, Hours, series.HourOf(utcMinute(13, 0)), host("h", s)))
+	// The slots before the first bucket have no box, and they have their labels.
+	want := []string{
+		"   1s┤" + spaces(20),
+		" 10ms┤" + spaces(19) + "⢀",
+		" loss" + spaces(21),
+		"24.11  ╵04:00  ╵08:00  ╵  ",
+	}
+	for i, w := range want {
+		if got := rowText(frame[i+1]); got != w {
+			t.Errorf("row %d:\n got %q\nwant %q", i+1, got, w)
+		}
+	}
+}
+
+func TestHistoryTimeLabels(t *testing.T) {
+	plus0545 := time.FixedZone("+0545", 5*3600+45*60)
+	// At 26 columns the slots are in columns 7, 9, …, 25. utcMinute(24+hh, mm) is hh:mm on 25.11.
+	tests := []struct {
+		name   string
+		view   View
+		anchor int64
+		zone   *time.Location
+		want   string
+	}{
+		// The anchor is 03:00 on 25.11, the oldest slot is 18:00 on 24.11.
+		{"hour slot at midnight and the corner show their dates", Hours, series.HourOf(utcMinute(24+3, 0)), time.UTC,
+			"24.11" + spaces(6) + "╵20:00  ╵25.11 "},
+		{"minute slot at 00:00 shows the date", Minutes, utcMinute(24+0, 5), time.UTC,
+			"24.11" + spaces(10) + "╵25.11" + spaces(5)},
+		{"minute slot at 00:10 keeps the time", Minutes, utcMinute(24+0, 13), time.UTC,
+			"25.11" + spaces(14) + "╵00:10 "},
+		// Hour 19 UTC on 24.11 starts at 00:45 on 25.11 at +05:45, hour 13 UTC at 18:45 on 24.11.
+		{"hour slot at 00:45 at a 45-minute offset shows the date", Hours, series.HourOf(utcMinute(22, 0)), plus0545,
+			"24.11" + spaces(6) + "╵20:45  ╵25.11 "},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			in := historyInput(26, 5, tc.view, tc.anchor, host("h", series.New(timeout)))
+			in.Zone = tc.zone
+			if got := rowText(Frame(in)[4]); got != tc.want {
+				t.Fatalf("\n got %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// historySeries has count buckets that end at bucket newest, with 0 to 3 samples in each.
+// Some samples are lost.
+func historySeries(view View, newest int64, count int) *series.Series {
+	bucketMinutes := int64(1)
+	if view == Hours {
+		bucketMinutes = 60
+	}
+	s := series.New(timeout)
+	var n int64
+	for b := newest - int64(count) + 1; b <= newest; b++ {
+		for i := range b % 4 {
+			if (b+i)%7 == 3 {
+				addLost(s, n, b*bucketMinutes)
+			} else {
+				addOk(s, n, b*bucketMinutes, time.Duration(1+(b*37+i*211)%900)*time.Millisecond)
+			}
+			n++
+		}
+	}
+	return s
+}
+
+var historyViews = []struct {
+	name string
+	view View
+}{{"hours", Hours}, {"minutes", Minutes}}
+
+func historyAnchor(view View) int64 {
+	if view == Hours {
+		return series.HourOf(utcMinute(12, 0))
+	}
+	return utcMinute(12, 5)
+}
+
+func drawn(c Cell) bool { return c.Rune != emptyCell }
+
+func TestHistoryDoesNotDependOnLiveFields(t *testing.T) {
+	const w, h = 47, 7
+	for _, tc := range historyViews {
+		t.Run(tc.name, func(t *testing.T) {
+			view := tc.view
+			anchor := historyAnchor(view)
+			s := historySeries(view, anchor+3, 40)
+			sess := s.Session()
+			ref := historyInput(w, h, view, anchor, host("h", s))
+			ref.Minute, ref.FirstMinute = utcMinute(12, 5), utcMinute(11, 0)
+			ref.Samples, ref.Interval = int64(sess.Ok+sess.Lost), 200*time.Millisecond
+			other := ref
+			other.Minute, other.FirstMinute = utcMinute(12, 5)+100000, 0
+			other.Samples, other.Interval = 0, time.Hour
+			want, got := Frame(ref), Frame(other)
+			if !slices.ContainsFunc(want[1:5], func(row []Cell) bool { return slices.ContainsFunc(row[hourX:], drawn) }) {
+				t.Fatal("the pane has no box, the test proves nothing")
+			}
+			for row := range want {
+				for col := range want[row] {
+					if got[row][col] != want[row][col] {
+						t.Errorf("row %d column %d is %v, want %v", row, col, got[row][col], want[row][col])
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestHistoryAnchorPlusOneMovesEachSlotTwoColumnsLeft(t *testing.T) {
+	const (
+		w, h     = 47, 7 // G = 4
+		lossRow  = 5
+		labelRow = 6
+	)
+	for _, tc := range historyViews {
+		t.Run(tc.name, func(t *testing.T) {
+			view := tc.view
+			anchor := historyAnchor(view)
+			s := historySeries(view, anchor+1, 30)
+			before := Frame(historyInput(w, h, view, anchor, host("h", s)))
+			after := Frame(historyInput(w, h, view, anchor+1, host("h", s)))
+			boxCells, ticks := 0, 0
+			// Slot k before is slot k+1 after.
+			for k := range HistorySlots(w) - 1 {
+				col := w - 1 - 2*k
+				for row := 1; row <= lossRow; row++ {
+					if after[row][col-2] != before[row][col] {
+						t.Errorf("slot %d row %d: after is %v, before is %v", k, row, after[row][col-2], before[row][col])
+					}
+					if drawn(before[row][col]) {
+						boxCells++
+					}
+				}
+				tick := before[labelRow][col].Rune == '╵'
+				if tickAfter := after[labelRow][col-2].Rune == '╵'; tickAfter != tick {
+					t.Errorf("slot %d: tick before is %t, after is %t", k, tick, tickAfter)
+				}
+				if tick {
+					ticks++
+				}
+			}
+			if boxCells == 0 || ticks == 0 {
+				t.Fatal("no box or no tick, the test proves nothing")
+			}
+		})
 	}
 }
