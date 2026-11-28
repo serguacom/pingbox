@@ -3,16 +3,19 @@
 package series
 
 import (
+	"math"
 	"slices"
 	"time"
 )
 
 const (
 	ringSize      = 4096
-	keptMinutes   = 2048
-	keptHours     = 512
 	minutesInHour = 60
+	allBuckets    = math.MaxInt64 // bucket numbers are not negative, so newest-kept does not wrap
 )
+
+// KeptMinutes is how many of the newest minute numbers keep their box.
+const KeptMinutes = 10080
 
 type State int
 
@@ -98,7 +101,7 @@ type Series struct {
 }
 
 func New(timeout time.Duration) *Series {
-	return &Series{timeout: timeout, minutes: newBucketRange(keptMinutes), hours: newBucketRange(keptHours)}
+	return &Series{timeout: timeout, minutes: newBucketRange(KeptMinutes), hours: newBucketRange(allBuckets)}
 }
 
 // Send adds sample n as pending.
@@ -169,7 +172,7 @@ func (s *Series) Sample(n int64) (Sample, bool) {
 // Box returns false when the minute has no decided sample or left the kept range.
 func (s *Series) Box(minute int64) (Box, bool) { return s.minutes.box(minute) }
 
-// HourBox returns false when the hour has no decided sample or left the kept range.
+// HourBox returns false when the hour has no decided sample.
 func (s *Series) HourBox(hour int64) (Box, bool) { return s.hours.box(hour) }
 
 func (s *Series) Session() Session { return s.session }

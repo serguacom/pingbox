@@ -222,26 +222,26 @@ func TestSessionValues(t *testing.T) {
 	}
 }
 
-func TestBoxesOlderThan2048MinutesAreDropped(t *testing.T) {
+func TestMinuteBoxesOutsideKeptRangeAreDropped(t *testing.T) {
 	s := series.New(timeout)
 	sendReply(s, 0, 100, t0, ms(10))
-	sendReply(s, 1, 2147, t0, ms(10))
+	sendReply(s, 1, 10179, t0, ms(10))
 	if _, ok := s.Box(100); !ok {
-		t.Fatal("minute 100 must stay while newest is 2147")
+		t.Fatal("minute 100 must stay while newest is 10179")
 	}
-	sendReply(s, 2, 2148, t0, ms(10))
+	sendReply(s, 2, 10180, t0, ms(10))
 	if _, ok := s.Box(100); ok {
-		t.Fatal("minute 100 must be dropped when newest is 2148")
+		t.Fatal("minute 100 must be dropped when newest is 10180")
 	}
-	if _, ok := s.Box(2147); !ok {
-		t.Fatal("minute 2147 must stay")
+	if _, ok := s.Box(10179); !ok {
+		t.Fatal("minute 10179 must stay")
 	}
 }
 
 func TestDecisionAfterMinuteLeftRangeChangesNoBox(t *testing.T) {
 	s := series.New(timeout)
 	s.Send(0, t0, 100)
-	sendReply(s, 1, 3000, t0, ms(10))
+	sendReply(s, 1, 10180, t0, ms(10))
 	s.Reply(0, t0.Add(ms(10)))
 	if _, ok := s.Box(100); ok {
 		t.Fatal("box of a dropped minute must not return")
@@ -303,44 +303,22 @@ func TestLateReplyUpdatesSendHourBox(t *testing.T) {
 	}
 }
 
-func TestHourBoxesOlderThan512HoursAreDropped(t *testing.T) {
+func TestHourBoxStaysWhenNewestHourIsFarLater(t *testing.T) {
 	s := series.New(timeout)
 	sendReply(s, 0, 10*60, t0, ms(10))
-	sendReply(s, 1, 521*60, t0, ms(10))
+	sendReply(s, 1, 100000*60, t0, ms(10))
 	if _, ok := s.HourBox(10); !ok {
-		t.Fatal("hour 10 must stay while newest is 521")
+		t.Fatal("hour 10 must stay while newest is 100000")
 	}
-	sendReply(s, 2, 522*60, t0, ms(10))
-	if _, ok := s.HourBox(10); ok {
-		t.Fatal("hour 10 must be dropped when newest is 522")
-	}
-	if _, ok := s.HourBox(521); !ok {
-		t.Fatal("hour 521 must stay")
-	}
-}
-
-func TestDecisionAfterHourLeftRangeChangesNoHourBox(t *testing.T) {
-	s := series.New(timeout)
-	s.Send(0, t0, 100)
-	sendReply(s, 1, 600*60, t0, ms(10))
-	s.Reply(0, t0.Add(ms(10)))
-	if _, ok := s.HourBox(1); ok {
-		t.Fatal("box of a dropped hour must not return")
-	}
-	s.Send(2, t0, 100)
-	s.Expire(t0.Add(timeout))
-	if _, ok := s.HourBox(1); ok {
-		t.Fatal("box of a dropped hour must not return")
-	}
-	if b, ok := s.HourBox(600); !ok || b.Ok != 1 || b.Lost != 0 {
-		t.Fatalf("hour 600 box: %+v, %v", b, ok)
+	if _, ok := s.HourBox(100000); !ok {
+		t.Fatal("hour 100000 must stay")
 	}
 }
 
 func TestDecisionAfterMinuteLeftRangeChangesHourBox(t *testing.T) {
 	s := series.New(timeout)
 	s.Send(0, t0, 100)
-	sendReply(s, 1, 3000, t0, ms(10))
+	sendReply(s, 1, 10180, t0, ms(10))
 	s.Reply(0, t0.Add(ms(20)))
 	b, ok := s.HourBox(1)
 	if !ok || b.Ok != 1 || b.Max != ms(20) {
