@@ -81,6 +81,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		timeout:   cfg.timeout,
 		zone:      time.Local,
 		now:       time.Now,
+		width:     func() int { w, _ := screen.Size(); return w },
 		show:      frameSink(screen),
 		startTick: prober.StartTick,
 		send:      prober.Send,

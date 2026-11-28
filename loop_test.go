@@ -45,6 +45,8 @@ func (r *recorder) send(host int, n int64) error {
 	return r.sendErr[host]
 }
 
+const testWidth = 80 // gives 37 history slots
+
 func newTestLoop(clock *testClock, rec *recorder, hostCount int) *loop {
 	rec.clock = clock
 	hosts := make([]render.Host, hostCount)
@@ -59,6 +61,7 @@ func newTestLoop(clock *testClock, rec *recorder, hostCount int) *loop {
 		timeout:   time.Second,
 		zone:      time.UTC,
 		now:       clock.now,
+		width:     func() int { return testWidth },
 		show:      rec.show,
 		startTick: rec.startTick,
 		send:      rec.send,

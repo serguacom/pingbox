@@ -10,6 +10,13 @@ import (
 
 	"pingbox/internal/probe"
 	"pingbox/internal/render"
+	"pingbox/internal/series"
+)
+
+// The steps of PgUp and PgDn in the history views.
+const (
+	hourPage   = 168
+	minutePage = 60
 )
 
 // loop owns all series and the minute. Only one goroutine uses it.
@@ -20,6 +27,7 @@ type loop struct {
 	zone         *time.Location
 
 	now       func() time.Time
+	width     func() int
 	show      func(render.Input) // the frame sink sets the size
 	startTick func()
 	send      func(host int, n int64) error
@@ -27,6 +35,9 @@ type loop struct {
 	minute      int64
 	firstMinute int64
 	samples     int64
+
+	view           render.View
+	hours, minutes position
 }
 
 // run returns nil on a quit key or a signal, and the error on a socket or terminal read error.
@@ -106,7 +117,7 @@ func (l *loop) reply(r probe.Reply) {
 }
 
 func (l *loop) frame() {
-	l.show(render.Input{
+	in := render.Input{
 		Hosts:       l.hosts,
 		Minute:      l.minute,
 		FirstMinute: l.firstMinute,
@@ -115,7 +126,25 @@ func (l *loop) frame() {
 		Min:         l.min,
 		Max:         l.timeout,
 		Zone:        l.zone,
-	})
+		View:        l.view,
+	}
+	if l.view != render.Live {
+		pos, b := l.history()
+		*pos = pos.normalize(b)
+		in.Anchor = pos.anchor(b)
+	}
+	l.show(in)
+}
+
+// history gives the position and the bounds of the history view that shows.
+func (l *loop) history() (*position, bounds) {
+	b := bounds{slots: render.HistorySlots(l.width())}
+	if l.view == render.Hours {
+		b.oldest, b.newest = series.HourOf(l.firstMinute), series.HourOf(l.minute)
+		return &l.hours, b
+	}
+	b.oldest, b.newest = max(l.firstMinute, l.minute-(series.KeptMinutes-1)), l.minute
+	return &l.minutes, b
 }
 
 func (l *loop) handleEvent(ev tcell.Event) (quit bool, err error) {
@@ -123,23 +152,82 @@ func (l *loop) handleEvent(ev tcell.Event) (quit bool, err error) {
 	case *tcell.EventResize:
 		l.frame()
 	case *tcell.EventKey:
-		return isQuitKey(ev), nil
+		return l.handleKey(ev), nil
 	case *tcell.EventError:
 		return false, fmt.Errorf("read from terminal: %w", ev)
 	}
 	return false, nil
 }
 
-// A Ukrainian layout sends й for the q key; a kitty-protocol terminal sends Ctrl with the layout character с.
-func isQuitKey(ev *tcell.EventKey) bool {
+// handleKey renders a frame when the key changes the view or is a movement key in a history view.
+func (l *loop) handleKey(ev *tcell.EventKey) (quit bool) {
+	switch {
+	case isCtrlC(ev):
+		return true
+	case isQuitKey(ev):
+		if l.view == render.Live {
+			return true
+		}
+		l.view = render.Live
+	case ev.Key() == tcell.KeyTab:
+		l.view = (l.view + 1) % (render.Minutes + 1)
+	case l.view != render.Live && isMoveKey(ev.Key()):
+		l.move(ev.Key())
+	default:
+		return false
+	}
+	l.frame()
+	return false
+}
+
+func isMoveKey(key tcell.Key) bool {
+	switch key {
+	case tcell.KeyLeft, tcell.KeyRight, tcell.KeyPgUp, tcell.KeyPgDn, tcell.KeyHome, tcell.KeyEnd:
+		return true
+	}
+	return false
+}
+
+func (l *loop) move(key tcell.Key) {
+	page := int64(minutePage)
+	if l.view == render.Hours {
+		page = hourPage
+	}
+	pos, b := l.history()
+	switch key {
+	case tcell.KeyLeft:
+		*pos = pos.move(-1, b)
+	case tcell.KeyRight:
+		*pos = pos.move(1, b)
+	case tcell.KeyPgUp:
+		*pos = pos.move(-page, b)
+	case tcell.KeyPgDn:
+		*pos = pos.move(page, b)
+	case tcell.KeyHome:
+		*pos = b.home()
+	case tcell.KeyEnd:
+		*pos = b.end()
+	}
+}
+
+// A kitty-protocol terminal sends Ctrl with the layout character с.
+func isCtrlC(ev *tcell.EventKey) bool {
 	switch ev.Key() {
-	case tcell.KeyEscape, tcell.KeyCtrlC:
+	case tcell.KeyCtrlC:
 		return true
 	case tcell.KeyRune:
-		if ev.Modifiers()&tcell.ModCtrl != 0 {
-			return ev.Str() == "c" || ev.Str() == "с"
-		}
-		return ev.Str() == "q" || ev.Str() == "й"
+		return ev.Modifiers()&tcell.ModCtrl != 0 && (ev.Str() == "c" || ev.Str() == "с")
+	}
+	return false
+}
+
+// q, й and Esc. A Ukrainian layout sends й for the q key.
+func isQuitKey(ev *tcell.EventKey) bool {
+	switch ev.Key() {
+	case tcell.KeyEscape:
+		return true
+	case tcell.KeyRune:
+		return ev.Modifiers()&tcell.ModCtrl == 0 && (ev.Str() == "q" || ev.Str() == "й")
 	}
 	return false
 }
