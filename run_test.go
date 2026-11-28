@@ -104,3 +104,30 @@ func TestOpenErrorText(t *testing.T) {
 		t.Errorf("linux text = %q, want the error and the hint", got)
 	}
 }
+
+func TestUsageNamesKeys(t *testing.T) {
+	var b bytes.Buffer
+	writeUsage(&b)
+	lines := strings.Split(b.String(), "\n")
+	groups := [][]string{
+		{"Tab"},
+		{"Left, Right"},
+		{"Left and PgUp go to older", "Right and PgDn go to newer"},
+		{"PgUp, PgDn", "168 hours", "60 minutes"},
+		{"Home, End", "oldest or newest time"},
+		{"q, Esc"},
+		{"Ctrl-C"},
+		{"Shift", "PgUp, PgDn, Home or End", "terminal scrolls"},
+	}
+	for _, group := range groups {
+		found := slices.ContainsFunc(lines, func(line string) bool {
+			if !strings.HasPrefix(strings.TrimSpace(line), group[0]) {
+				return false
+			}
+			return !slices.ContainsFunc(group[1:], func(s string) bool { return !strings.Contains(line, s) })
+		})
+		if !found {
+			t.Errorf("usage text has no line for %q:\n%s", group, b.String())
+		}
+	}
+}

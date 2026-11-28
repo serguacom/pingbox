@@ -141,8 +141,16 @@ flags:
   --timeout duration  reply deadline and top of the scale, more than --min, %v or less (default %v)
   --min duration      bottom of the scale, %v or more (default %v)
 
-Keys q, Esc and Ctrl-C stop the program.
-`, usageLine, minInterval, defaultInterval, maxTimeout, defaultTimeout, minMin, defaultMin)
+keys:
+  Tab          go to the next view: live, hour history, minute history
+  Left, Right  history view: move by 1 hour or 1 minute; live view: nothing
+               Left and PgUp go to older time, Right and PgDn go to newer time
+  PgUp, PgDn   history view: move by %d hours or %d minutes; live view: nothing
+  Home, End    history view: go to the oldest or newest time; live view: nothing
+  q, Esc       history view: go to the live view; live view: stop the program
+  Ctrl-C       stop the program
+  Shift        hold it with PgUp, PgDn, Home or End if the terminal scrolls
+`, usageLine, minInterval, defaultInterval, maxTimeout, defaultTimeout, minMin, defaultMin, hourPage, minutePage)
 }
 
 // resolveHost uses an IP literal as it is, without a DNS query.
