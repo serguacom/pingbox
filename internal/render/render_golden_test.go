@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"pingbox/internal/series"
+	"github.com/serguacom/pingbox/internal/series"
 )
 
 // Golden frames use the default scale, 1 ms to 1 s. At 26 columns in the first minute both box

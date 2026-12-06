@@ -8,7 +8,7 @@ import (
 	"net/netip"
 	"time"
 
-	"pingbox/internal/series"
+	"github.com/serguacom/pingbox/internal/series"
 )
 
 // Cell holds one rune. Red is the only colour other than the default.

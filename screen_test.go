@@ -9,8 +9,8 @@ import (
 	"github.com/gdamore/tcell/v3/color"
 	"github.com/gdamore/tcell/v3/vt"
 
-	"pingbox/internal/render"
-	"pingbox/internal/series"
+	"github.com/serguacom/pingbox/internal/render"
+	"github.com/serguacom/pingbox/internal/series"
 )
 
 func newMockScreen(t *testing.T, width, height int) (vt.MockTerm, tcell.Screen) {

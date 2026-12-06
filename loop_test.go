@@ -13,9 +13,9 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
 
-	"pingbox/internal/probe"
-	"pingbox/internal/render"
-	"pingbox/internal/series"
+	"github.com/serguacom/pingbox/internal/probe"
+	"github.com/serguacom/pingbox/internal/render"
+	"github.com/serguacom/pingbox/internal/series"
 )
 
 var t0 = time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)

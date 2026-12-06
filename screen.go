@@ -4,7 +4,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/color"
 
-	"pingbox/internal/render"
+	"github.com/serguacom/pingbox/internal/render"
 )
 
 func openScreen() (tcell.Screen, error) {

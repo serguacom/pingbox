@@ -14,9 +14,9 @@ import (
 	"syscall"
 	"time"
 
-	"pingbox/internal/probe"
-	"pingbox/internal/render"
-	"pingbox/internal/series"
+	"github.com/serguacom/pingbox/internal/probe"
+	"github.com/serguacom/pingbox/internal/render"
+	"github.com/serguacom/pingbox/internal/series"
 )
 
 const (

@@ -9,8 +9,8 @@ import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/vt"
 
-	"pingbox/internal/render"
-	"pingbox/internal/series"
+	"github.com/serguacom/pingbox/internal/render"
+	"github.com/serguacom/pingbox/internal/series"
 )
 
 var moveKeys = []tcell.Key{tcell.KeyLeft, tcell.KeyRight, tcell.KeyPgUp, tcell.KeyPgDn, tcell.KeyHome, tcell.KeyEnd}

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"pingbox/internal/render"
-	"pingbox/internal/series"
+	"github.com/serguacom/pingbox/internal/render"
+	"github.com/serguacom/pingbox/internal/series"
 )
 
 func TestWriteSummary(t *testing.T) {

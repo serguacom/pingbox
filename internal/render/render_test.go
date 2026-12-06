@@ -10,7 +10,7 @@ import (
 	_ "time/tzdata"
 	"unicode/utf8"
 
-	"pingbox/internal/series"
+	"github.com/serguacom/pingbox/internal/series"
 )
 
 const timeout = time.Second

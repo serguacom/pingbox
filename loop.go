@@ -8,9 +8,9 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 
-	"pingbox/internal/probe"
-	"pingbox/internal/render"
-	"pingbox/internal/series"
+	"github.com/serguacom/pingbox/internal/probe"
+	"github.com/serguacom/pingbox/internal/render"
+	"github.com/serguacom/pingbox/internal/series"
 )
 
 // The steps of PgUp and PgDn in the history views.

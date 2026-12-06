@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"pingbox/internal/series"
+	"github.com/serguacom/pingbox/internal/series"
 )
 
 const timeout = time.Second

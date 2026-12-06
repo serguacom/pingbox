@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"pingbox/internal/render"
+	"github.com/serguacom/pingbox/internal/render"
 )
 
 // writeSummary does not count the samples that are pending.

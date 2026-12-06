@@ -1,4 +1,4 @@
-module pingbox
+module github.com/serguacom/pingbox
 
 go 1.27.4
 
