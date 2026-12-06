@@ -3,10 +3,20 @@
 **pingbox** sends ICMP echo requests to one or more hosts at a short interval and
 shows the results in the terminal. Each host gets one band: raw samples on the
 right, one box plot per minute on the left, and loss apart from latency. The
-Y scale is fixed for the whole run, so a frame never rescales. All data stays in
-memory; hour and minute history views let you scroll back through the run.
+Y scale is logarithmic and fixed for the whole run, so a frame never rescales.
+All data stays in memory: minutes for the last week and all hours since the
+start. Hour and minute history views let you scroll back through the run.
 
 IPv4 only. macOS and Linux. No root.
+
+## Why pingbox
+
+- One sample is one Braille dot column. pingbox does not resample the data
+  to the screen width.
+- A new sample moves the graph by one column. Old columns do not change, and
+  the scale does not change.
+- Older samples become one box plot per minute and per hour. You see a long
+  run on one screen, not only the last samples.
 
 ## Install with Go
 
@@ -51,13 +61,15 @@ Flags come before hosts. Durations use the Go syntax: `200ms`, `1s`, `500us`.
 | `--timeout` | `1s`    | Reply deadline and top of the scale, `10s` or less        |
 | `--min`     | `1ms`   | Bottom of the scale, `1us` or more, less than `--timeout` |
 
+On a wired LAN, use `--min 100us`.
+
 ## Keys
 
 | Key           | Action                                                               |
 |---------------|----------------------------------------------------------------------|
 | `Tab`         | Go to the next view: live, hour history, minute history              |
 | `Left, Right` | History view: move by 1 hour or 1 minute                             |
-| `PgUp, PgDn`  | History view: move by one page                                       |
+| `PgUp, PgDn`  | History view: move by 1 week of hours or 1 hour of minutes           |
 | `Home, End`   | History view: go to the oldest or newest time                        |
 | `q, Esc`      | History view: go to the live view. Live view: stop the program       |
 | `Ctrl-C`      | Stop the program                                                     |
