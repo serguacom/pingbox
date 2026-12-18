@@ -9,6 +9,8 @@ start. Hour and minute history views let you scroll back through the run.
 
 IPv4 only. macOS and Linux. No root.
 
+![pingbox pings 8.8.8.8, triolan.ua and a LAN router](docs/demo.gif)
+
 ## Why pingbox
 
 - One sample is one Braille dot column. pingbox does not resample the data
