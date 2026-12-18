@@ -174,7 +174,8 @@ func resolveHost(name string) (netip.Addr, error) {
 func openErrorText(err error, goos string) string {
 	text := fmt.Sprintf("pingbox: open ICMP socket: %v", err)
 	if goos == "linux" {
-		text += "\npingbox: put your group in the sysctl net.ipv4.ping_group_range"
+		text += "\npingbox: allow ping for all groups: " +
+			`sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"`
 	}
 	return text
 }

@@ -100,7 +100,7 @@ func TestOpenErrorText(t *testing.T) {
 		t.Errorf("darwin text = %q, want no Linux hint", got)
 	}
 	got := openErrorText(err, "linux")
-	if !strings.Contains(got, "permission denied") || !strings.Contains(got, "net.ipv4.ping_group_range") {
+	if !strings.Contains(got, "permission denied") || !strings.Contains(got, `net.ipv4.ping_group_range="0 2147483647"`) {
 		t.Errorf("linux text = %q, want the error and the hint", got)
 	}
 }
